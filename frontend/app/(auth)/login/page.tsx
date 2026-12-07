@@ -15,11 +15,11 @@ export default function LoginPage() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // sudah punya token -> langsung ke dashboard
+  // already has a token -> straight to the dashboard
   useEffect(() => {
     try {
       if (localStorage.getItem("smartcommerce_token")) router.replace("/dashboard");
-    } catch { /* abaikan */ }
+    } catch { /* ignore */ }
   }, [router]);
 
   const submit = async (e: React.FormEvent) => {
@@ -37,10 +37,10 @@ export default function LoginPage() {
         try { localStorage.setItem("smartcommerce_token", body.data.token); } catch { /* private mode */ }
         router.replace("/dashboard");
       } else {
-        setErr(body?.detail?.error?.message || body?.error?.message || "Email atau password salah");
+        setErr(body?.detail?.error?.message || body?.error?.message || "Email or password is incorrect");
       }
     } catch {
-      setErr("Tidak bisa menghubungi server — coba lagi");
+      setErr("Could not reach the server — try again");
     }
     setBusy(false);
   };
@@ -61,7 +61,7 @@ export default function LoginPage() {
         </div>
         <div>
           <b style={{ fontSize: 17 }}>SmartCommerce AI</b>
-          <div className="muted" style={{ fontSize: 12.5 }}>masuk ke dasbor tokomu</div>
+          <div className="muted" style={{ fontSize: 12.5 }}>sign in to your store dashboard</div>
         </div>
       </div>
 
@@ -69,7 +69,7 @@ export default function LoginPage() {
         <label className="field" htmlFor="email">Email
           <input
             id="email" type="email" required spellCheck={false} autoComplete="email"
-            placeholder="owner@toko.com…"
+            placeholder="owner@store.com…"
             value={email} onChange={(e) => setEmail(e.target.value)}
           />
         </label>
@@ -79,13 +79,13 @@ export default function LoginPage() {
             <input
               id="password" type={show ? "text" : "password"} required
               autoComplete="current-password"
-              placeholder="password kamu…"
+              placeholder="your password…"
               style={{ width: "100%", paddingRight: 44 }}
               value={password} onChange={(e) => setPassword(e.target.value)}
             />
             <button
               type="button"
-              aria-label={show ? "Sembunyikan password" : "Tampilkan password"}
+              aria-label={show ? "Hide password" : "Show password"}
               onClick={() => setShow(!show)}
               style={{
                 position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)",
@@ -110,15 +110,15 @@ export default function LoginPage() {
 
         <button className="btn grad" type="submit" disabled={busy} style={{ padding: "12px 16px" }}>
           {busy ? <RefreshCw size={16} className="pulse" aria-hidden="true" /> : <LogIn size={16} aria-hidden="true" />}
-          {busy ? "Memeriksa…" : "Masuk"}
+          {busy ? "Checking…" : "Sign in"}
         </button>
       </form>
 
       <div style={{ fontSize: 13, textAlign: "center", marginTop: 16 }}>
-        Belum punya akun? <Link href="/signup" style={{ color: "var(--grad-1)", fontWeight: 700 }}>Daftar gratis</Link>
+        No account yet? <Link href="/signup" style={{ color: "var(--grad-1)", fontWeight: 700 }}>Sign up free</Link>
       </div>
       <div className="muted" style={{ fontSize: 12, textAlign: "center", marginTop: 8 }}>
-        Mau lihat dulu? Coba <b>toko demo</b> dari halaman depan.
+        Just looking? Try the <b>demo</b> from the home page.
       </div>
     </div>
   );

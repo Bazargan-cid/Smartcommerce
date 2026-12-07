@@ -10,17 +10,17 @@ import { useRouter } from "next/navigation";
 import { api, rupiah, fmtDate } from "@/lib/api";
 
 const GAP_META: Record<string, any> = {
-  dead_stock: { label: "Stok mati", icon: PackageX, tint: "#fef2f2" },
-  best_seller_low_stock: { label: "Produk terlaris hampir habis", icon: Flame, tint: "#fff7ed" },
-  inactive_customers: { label: "Pelanggan tidak aktif >90 hari", icon: UserX, tint: "#f0f9ff" },
-  low_repeat_purchase: { label: "Repeat purchase rendah", icon: Repeat, tint: "#f5f3ff" },
-  revenue_decline: { label: "Revenue turun", icon: TrendingDown, tint: "#fef2f2" },
-  high_cancellations: { label: "Banyak order dibatalkan", icon: AlertTriangle, tint: "#fffbeb" },
-  revenue_concentration: { label: "Pendapatan terkonsentrasi", icon: Crown, tint: "#fefce8" },
+  dead_stock: { label: "Dead stock", icon: PackageX, tint: "#fef2f2" },
+  best_seller_low_stock: { label: "Best seller almost out of stock", icon: Flame, tint: "#fff7ed" },
+  inactive_customers: { label: "Customers inactive >90 days", icon: UserX, tint: "#f0f9ff" },
+  low_repeat_purchase: { label: "Low repeat purchase", icon: Repeat, tint: "#f5f3ff" },
+  revenue_decline: { label: "Revenue declining", icon: TrendingDown, tint: "#fef2f2" },
+  high_cancellations: { label: "Many cancelled orders", icon: AlertTriangle, tint: "#fffbeb" },
+  revenue_concentration: { label: "Revenue concentrated", icon: Crown, tint: "#fefce8" },
 };
 
 const LOADER_STEPS = [
-  "Membaca data toko…", "Menghitung metrik…", "Mendeteksi gap…", "AI menulis rekomendasi…",
+  "Reading store data…", "Computing metrics…", "Detecting gaps…", "AI is writing recommendations…",
 ];
 
 const PRIORITY_ORDER: Record<string, number> = { high: 0, medium: 1, low: 2 };
@@ -40,7 +40,7 @@ export default function InsightsPage() {
       const d = await api("/insights/analyze", { method: "POST", body: "{}" });
       setData(d);
     } catch (e: any) {
-      toast.error("Analisis gagal: " + e.message);
+      toast.error("Analysis failed: " + e.message);
     }
     clearInterval(timer);
     setBusy(false);
@@ -53,7 +53,7 @@ export default function InsightsPage() {
     }).catch(() => analyze());
   }, []);
 
-  const loadCampaigns = () => api("/campaigns").then(setCampaigns).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+  const loadCampaigns = () => api("/campaigns").then(setCampaigns).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "coba lagi")));
   useEffect(() => { if (tab === "history") loadCampaigns(); }, [tab]);
 
   const gaps = (data?.gaps || [])
@@ -72,17 +72,17 @@ export default function InsightsPage() {
             <Sparkles size={24} />
           </div>
           <div>
-            <h1 style={{ fontSize: 20, fontWeight: 800 }}>Analisis Bisnis AI</h1>
+            <h1 style={{ fontSize: 20, fontWeight: 800 }}>AI Business Analysis</h1>
             <div style={{ fontSize: 13, opacity: 0.8 }}>
-              Backend menghitung gap dengan SQL dari data nyata — AI hanya menjelaskan (RAG).
+              The backend detects gaps with SQL over real data — AI only explains (RAG).
             </div>
           </div>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          {data && <span className="num" style={{ fontSize: 12.5, opacity: 0.75 }}>Terakhir: {fmtDate(data.generated_at)}</span>}
+          {data && <span className="num" style={{ fontSize: 12.5, opacity: 0.75 }}>Last run: {fmtDate(data.generated_at)}</span>}
           <button className="btn" style={{ background: "rgba(255,255,255,.16)", borderColor: "transparent", color: "#fff" }}
             onClick={analyze} disabled={busy}>
-            <RefreshCw size={15} className={busy ? "pulse" : ""} /> Jalankan analisis
+            <RefreshCw size={15} className={busy ? "pulse" : ""} /> Run analysis
           </button>
         </div>
       </div>
@@ -92,7 +92,7 @@ export default function InsightsPage() {
           <Sparkles size={13} /> Gap ({gaps.length})
         </button>
         <button className={`pill ${tab === "history" ? "on" : ""}`} onClick={() => setTab("history")}>
-          <History size={13} /> Riwayat kampanye
+          <History size={13} /> Campaign history
         </button>
       </div>
 
@@ -100,7 +100,7 @@ export default function InsightsPage() {
         <div className="card" style={{ display: "grid", placeItems: "center", padding: 60, gap: 10 }}>
           <Sparkles size={30} style={{ color: "#6366f1" }} className="pulse" />
           <div style={{ fontWeight: 800, fontSize: 15 }}>{LOADER_STEPS[step]}</div>
-          <div className="muted" style={{ fontSize: 12.5 }}>mengambil data nyata dari database…</div>
+          <div className="muted" style={{ fontSize: 12.5 }}>fetching real data from the database…</div>
         </div>
       )}
 
@@ -113,10 +113,10 @@ export default function InsightsPage() {
             <path d="M28 52 L60 24 L92 46" stroke="#059669" strokeWidth="5" fill="none" strokeLinecap="round" />
             <circle cx="92" cy="46" r="6" fill="#059669" />
           </svg>
-          <div style={{ fontWeight: 800, fontSize: 16, color: "var(--ok)" }}>Toko sehat, tidak ada gap</div>
+          <div style={{ fontWeight: 800, fontSize: 16, color: "var(--ok)" }}>Store is healthy — no gaps</div>
           <div className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
-            Semua metrik dalam batas wajar. Jalankan analisis lagi setelah ada order baru —
-            atau buat order pertama di halaman <b>Order</b> bila tokomu masih kosong.
+            All metrics are within normal bounds. Run the analysis again after new orders —
+            or record your first order on the <b>Orders</b> page if your store is still empty.
           </div>
         </div>
       )}
@@ -133,7 +133,7 @@ export default function InsightsPage() {
         <div className="grid stagger">
           {campaigns.length === 0 && (
             <div className="card muted" style={{ textAlign: "center", padding: 40 }}>
-              Belum ada kampanye tersimpan.
+              No saved campaigns yet.
             </div>
           )}
           {campaigns.map((c: any) => (
@@ -184,11 +184,11 @@ function GapCard({ gap, onAction }: any) {
     big = `stok ${sd.stock}`;
     chips = [{ label: `${sd.product_name} · terjual ${sd.sold}` }];
   } else if (gap.type === "inactive_customers") {
-    big = `${sd.count} pelanggan`;
-    chips = [{ label: "tanpa order > 90 hari" }];
+    big = `${sd.count} customers`;
+    chips = [{ label: "no orders for 90+ days" }];
   } else if (gap.type === "low_repeat_purchase") {
     big = `${Math.round(sd.rate * 100)}%`;
-    chips = [{ label: "pelanggan repeat" }];
+    chips = [{ label: "repeat customers" }];
   } else if (gap.type === "revenue_decline") {
     const drop = sd.previous ? Math.round(((sd.current - sd.previous) / sd.previous) * 100) : 0;
     big = `${drop}%`;
@@ -198,7 +198,7 @@ function GapCard({ gap, onAction }: any) {
     chips = [{ label: `${sd.cancelled} order dibatalkan` }];
   } else if (gap.type === "revenue_concentration") {
     big = `${Math.round(sd.top5_share * 100)}%`;
-    chips = [{ label: "revenue dari 5 pelanggan teratas" }];
+    chips = [{ label: "revenue from top 5 customers" }];
   }
 
   return (
@@ -248,20 +248,20 @@ function GapAction({ gap, onAction }: any) {
   if (gap.type === "best_seller_low_stock") {
     return (
       <button className="btn small" onClick={() => router.push("/products?low_stock=1")}>
-        Lihat produk <ChevronRight size={14} />
+        View products <ChevronRight size={14} />
       </button>
     );
   }
   if (gap.type === "high_cancellations") {
     return (
       <button className="btn small" onClick={() => router.push("/orders?status=cancelled")}>
-        Lihat order dibatalkan <ChevronRight size={14} />
+        View cancelled orders <ChevronRight size={14} />
       </button>
     );
   }
 
-  let label = "Buat kampanye";
-  let goal = `tutup gap ${GAP_META[gap.type]?.label || gap.type}`;
+  let label = "Create campaign";
+  let goal = `close gap ${GAP_META[gap.type]?.label || gap.type}`;
   let productId: number | null = null;
   let segmentName: string | null = null;
 
@@ -270,11 +270,11 @@ function GapAction({ gap, onAction }: any) {
     productId = first?.product_id ?? null;
     goal = `bundling atau diskon untuk ${first?.product_name || "produk stok mati"}`;
   } else if (gap.type === "inactive_customers") {
-    label = "Buat kampanye win-back";
+    label = "Create campaign win-back";
     segmentName = "tidak_aktif";
-    goal = "aktifkan kembali pelanggan tidak aktif";
+    goal = "re-activate inactive customers";
   } else if (gap.type === "low_repeat_purchase") {
-    label = "Buat kampanye loyalitas";
+    label = "Create campaign loyalitas";
     segmentName = "aktif";
     goal = "dorong repeat purchase";
   }
@@ -297,19 +297,19 @@ function buildNote(gap: any): string {
   const label = GAP_META[gap.type]?.label || gap.type;
   switch (gap.type) {
     case "dead_stock":
-      return `${label}: ${sd.total_products} produk tidak laku 30 hari, teratas ${(sd.products || [])[0]?.product_name}`;
+      return `${label}: ${sd.total_products} products unsold for 30 days, top one is ${(sd.products || [])[0]?.product_name}`;
     case "best_seller_low_stock":
-      return `${label}: ${sd.product_name} terjual ${sd.sold}, stok ${sd.stock}`;
+      return `${label}: ${sd.product_name} sold ${sd.sold}, stock ${sd.stock}`;
     case "inactive_customers":
-      return `${label}: ${sd.count} pelanggan tanpa order >90 hari`;
+      return `${label}: ${sd.count} customers with no orders for 90+ days`;
     case "low_repeat_purchase":
-      return `Repeat purchase ${Math.round(sd.rate * 100)}% — di bawah ambang`;
+      return `Repeat purchase at ${Math.round(sd.rate * 100)}% — below threshold`;
     case "revenue_decline":
-      return `Revenue turun dari ${rupiah(sd.previous)} ke ${rupiah(sd.current)}`;
+      return `Revenue declining dari ${rupiah(sd.previous)} ke ${rupiah(sd.current)}`;
     case "high_cancellations":
-      return `${sd.cancelled} order dibatalkan (rate ${Math.round(sd.rate * 100)}%)`;
+      return `${sd.cancelled} orders cancelled (rate ${Math.round(sd.rate * 100)}%)`;
     default:
-      return `${label} terdeteksi`;
+      return `${label} detected`;
   }
 }
 
@@ -330,8 +330,8 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    api("/products?limit=100").then((d: any) => setProducts(d.rows)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
-    api("/segments").then((list: any[]) => setSegments(list)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api("/products?limit=100").then((d: any) => setProducts(d.rows)).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "coba lagi")));
+    api("/segments").then((list: any[]) => setSegments(list)).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "coba lagi")));
   }, []);
 
   // cocokkan segmen berdasarkan NAMA (bagian 4)
@@ -372,7 +372,7 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
           insight_note: f.insight_note, content: f.generated,
         }),
       });
-      toast.success("Kampanye tersimpan 🎉");
+      toast.success("Campaign saved 🎉");
       setSaved(true);
       setTimeout(onSaved, 700);
     } catch (e: any) { toast.error(e.message); }
@@ -380,7 +380,7 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
 
   const copy = () => {
     navigator.clipboard.writeText(f.generated);
-    toast.success("Konten tersalin ke clipboard");
+    toast.success("Content copied to clipboard");
   };
 
   return (
@@ -391,27 +391,27 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
               <Wand2 size={20} />
-              <b style={{ fontSize: 16 }}>Komposer Kampanye</b>
+              <b style={{ fontSize: 16 }}>Campaign Composer</b>
             </div>
             <button onClick={onClose} aria-label="Tutup komposer" style={{ background: "none", border: "none", color: "#fff", cursor: "pointer" }}>
               <X size={20} aria-hidden="true" />
             </button>
           </div>
           <div style={{ fontSize: 12.5, opacity: 0.8, marginTop: 4 }}>
-            RAG: data nyata → prompt → AI menulis. Jangan aranging angka.
+            RAG: real data → prompt → AI writes. No invented numbers.
           </div>
         </div>
         <div className="body">
           <div style={{ display: "grid", gap: 13 }}>
-            <label className="field">Nama kampanye
+            <label className="field">Campaign name
               <input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
             </label>
-            <label className="field">Tujuan
+            <label className="field">Goal
               <input value={f.goal} onChange={(e) => setF({ ...f, goal: e.target.value })} />
             </label>
             <label className="field">Produk
               <select value={f.product_id} onChange={(e) => setF({ ...f, product_id: e.target.value })}>
-                <option value="">Semua produk</option>
+                <option value="">All products</option>
                 {products.map((p: any) => (
                   <option key={p.id} value={p.id}>{p.name} — {rupiah(p.price)} (stok {p.stock})</option>
                 ))}
@@ -419,7 +419,7 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
             </label>
             <label className="field">Segmen target
               <select value={f.segment_id} onChange={(e) => setF({ ...f, segment_id: e.target.value })}>
-                <option value="">Semua pelanggan</option>
+                <option value="">All customers</option>
                 {segments.map((s: any) => (
                   <option key={s.id} value={s.id}>{s.name} ({s.customers_count})</option>
                 ))}
@@ -446,7 +446,7 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
             )}
             <button className="btn grad" onClick={generate} disabled={busy}>
               {busy ? <RefreshCw size={15} className="pulse" /> : <Wand2 size={15} />}
-              {busy ? "AI sedang menulis…" : "Generate konten (RAG)"}
+              {busy ? "AI is writing…" : "Generate content (RAG)"}
             </button>
 
             {f.generated && (
@@ -457,7 +457,7 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
                 <ChannelPreview channel={f.channel} text={f.generated} />
                 <div>
                   <div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 700, marginBottom: 6 }}>
-                    EDIT KONTEN SEBELUM SIMPAN
+                    EDIT CONTENT BEFORE SAVING
                   </div>
                   <textarea
                     style={{ width: "100%", minHeight: 150, borderRadius: 12 }}
@@ -466,9 +466,9 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
                   />
                 </div>
                 <div style={{ display: "flex", gap: 10 }}>
-                  <button className="btn" onClick={copy}><Copy size={14} /> Salin</button>
+                  <button className="btn" onClick={copy}><Copy size={14} /> Copy</button>
                   <button className="btn grad" onClick={save} disabled={saved}>
-                    <Save size={14} /> {saved ? "Tersimpan!" : "Simpan kampanye"}
+                    <Save size={14} /> {saved ? "Saved!" : "Save campaign"}
                   </button>
                 </div>
               </div>

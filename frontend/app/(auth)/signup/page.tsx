@@ -10,7 +10,7 @@ const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
 export default function SignupPage() {
   const router = useRouter();
   const [name, setName] = useState("");
-  const [nameToko, setNameToko] = useState("");
+  const [storeName, setStoreName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
@@ -20,14 +20,14 @@ export default function SignupPage() {
   useEffect(() => {
     try {
       if (localStorage.getItem("smartcommerce_token")) router.replace("/dashboard");
-    } catch { /* abaikan */ }
+    } catch { /* ignore */ }
   }, [router]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
-    if (password.length < 6) {
-      setErr("Password minimal 6 karakter");
+    if (password.length < 8) {
+      setErr("Password must be at least 8 characters");
       return;
     }
     setBusy(true);
@@ -35,17 +35,17 @@ export default function SignupPage() {
       const res = await fetch(`${API}/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, name_toko: nameToko }),
+        body: JSON.stringify({ name, email, password, store_name: storeName }),
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok && body.success) {
         try { localStorage.setItem("smartcommerce_token", body.data.token); } catch { /* private */ }
-        router.replace("/dashboard"); // toko baru — empty state onboarding menunggu
+        router.replace("/dashboard"); // new store — onboarding empty state awaits
       } else {
-        setErr(body?.detail?.error?.message || body?.error?.message || "Pendaftaran gagal");
+        setErr(body?.detail?.error?.message || body?.error?.message || "Sign-up failed");
       }
     } catch {
-      setErr("Tidak bisa menghubungi server — coba lagi");
+      setErr("Could not reach the server — try again");
     }
     setBusy(false);
   };
@@ -65,41 +65,41 @@ export default function SignupPage() {
           <Sparkles size={22} aria-hidden="true" />
         </div>
         <div>
-          <b style={{ fontSize: 17 }}>Buat akun baru</b>
-          <div className="muted" style={{ fontSize: 12.5 }}>toko baru mulai dari nol — kosong dan milikmu</div>
+          <b style={{ fontSize: 17 }}>Create a new account</b>
+          <div className="muted" style={{ fontSize: 12.5 }}>a new store starts from scratch — empty and all yours</div>
         </div>
       </div>
 
       <form onSubmit={submit} style={{ display: "grid", gap: 14, marginTop: 18 }}>
-        <label className="field" htmlFor="name">Nama kamu
-          <input id="name" required placeholder="Zaki…" autoComplete="name"
+        <label className="field" htmlFor="name">Your name
+          <input id="name" required placeholder="Alex…" autoComplete="name"
             value={name} onChange={(e) => setName(e.target.value)} />
         </label>
 
-        <label className="field" htmlFor="namatoko">Nama toko (opsional)
+        <label className="field" htmlFor="storename">Store name (optional)
           <div style={{ position: "relative" }}>
             <Store size={15} aria-hidden="true"
               style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
-            <input id="namatoko" placeholder="Toko Baju Zaki…" autoComplete="off"
+            <input id="storename" placeholder="Alex's Fashion Store…" autoComplete="off"
               style={{ paddingLeft: 36 }}
-              value={nameToko} onChange={(e) => setNameToko(e.target.value)} />
+              value={storeName} onChange={(e) => setStoreName(e.target.value)} />
           </div>
         </label>
 
         <label className="field" htmlFor="email">Email
           <input id="email" type="email" required spellCheck={false} autoComplete="email"
-            placeholder="kamu@email.com…"
+            placeholder="you@email.com…"
             value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
 
-        <label className="field" htmlFor="password">Password (min. 6 karakter)
+        <label className="field" htmlFor="password">Password (min. 8 characters)
           <div style={{ position: "relative" }}>
             <input id="password" type={show ? "text" : "password"} required
-              autoComplete="new-password" placeholder="minimal 6 karakter…"
+              autoComplete="new-password" placeholder="at least 8 characters…"
               style={{ width: "100%", paddingRight: 44 }}
               value={password} onChange={(e) => setPassword(e.target.value)} />
             <button type="button"
-              aria-label={show ? "Sembunyikan password" : "Tampilkan password"}
+              aria-label={show ? "Hide password" : "Show password"}
               onClick={() => setShow(!show)}
               style={{
                 position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)",
@@ -123,12 +123,12 @@ export default function SignupPage() {
 
         <button className="btn grad" type="submit" disabled={busy} style={{ padding: "12px 16px" }}>
           {busy ? <RefreshCw size={16} className="pulse" aria-hidden="true" /> : <UserPlus size={16} aria-hidden="true" />}
-          {busy ? "Mendaftarkan…" : "Daftar & mulai dari nol"}
+          {busy ? "Creating…" : "Sign up & start from scratch"}
         </button>
       </form>
 
       <div style={{ fontSize: 13, textAlign: "center", marginTop: 16 }}>
-        Sudah punya akun? <Link href="/login" style={{ color: "var(--grad-1)", fontWeight: 700 }}>Masuk</Link>
+        Already have an account? <Link href="/login" style={{ color: "var(--grad-1)", fontWeight: 700 }}>Sign in</Link>
       </div>
     </div>
   );

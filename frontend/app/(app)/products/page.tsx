@@ -33,7 +33,7 @@ function ProductsInner() {
     const t = setTimeout(load, 250);
     return () => clearTimeout(t);
   }, [q, catFilter]);
-  useEffect(() => { api("/categories").then(setCats).catch((e: any) => toast.error("Gagal memuat kategori: " + (e?.message || ""))); }, []);
+  useEffect(() => { api("/categories").then(setCats).catch((e: any) => toast.error("Failed to load categories: " + (e?.message || ""))); }, []);
 
   const visible = (rows || []).filter((p) => (lowOnly ? p.stock <= LOW_STOCK : true));
 
@@ -42,7 +42,7 @@ function ProductsInner() {
     fd.append("file", file);
     try {
       const body = await apiUpload<any>("/products/import", fd);
-      toast.success(`${body.imported} produk diimpor`);
+      toast.success(`${body.imported} products imported`);
       load();
     } catch { toast.error("Impor gagal — periksa koneksi backend"); }
   };
@@ -51,15 +51,15 @@ function ProductsInner() {
     <>
       <div className="topbar">
         <div>
-          <h1>Produk &amp; Stok</h1>
-          <div className="sub">Katalog, harga, stok dengan tanda stok rendah.</div>
+          <h1>Product &amp; Stock</h1>
+          <div className="sub">Catalog, prices, and stock with low-stock alerts.</div>
         </div>
       </div>
 
       <div className="pillrow mb">
-        <input placeholder="Cari nama atau SKU…" value={q} onChange={(e) => setQ(e.target.value)}
+        <input placeholder="Search name or SKU…" value={q} onChange={(e) => setQ(e.target.value)}
           style={{ minWidth: 220 }} aria-label="Cari produk" />
-        <button className={`pill ${!catFilter ? "on" : ""}`} onClick={() => setCatFilter("")}>Semua</button>
+        <button className={`pill ${!catFilter ? "on" : ""}`} onClick={() => setCatFilter("")}>All</button>
         {cats.map((c) => (
           <button key={c.id} className={`pill ${catFilter === String(c.id) ? "on" : ""}`}
             onClick={() => setCatFilter(String(c.id))}>{c.name}</button>
@@ -67,27 +67,27 @@ function ProductsInner() {
         <span style={{ width: 8 }} />
         <button className={`pill ${lowOnly ? "on" : ""}`} onClick={() => setLowOnly(!lowOnly)}
           aria-pressed={lowOnly}>
-          <AlertTriangle size={13} /> Stok rendah
+          <AlertTriangle size={13} /> Low stock
         </button>
         <span style={{ flex: 1 }} />
         <div className="pillrow">
           <button className={`pill ${view === "grid" ? "on" : ""}`} onClick={() => setView("grid")}
-            aria-label="Tampilan grid" aria-pressed={view === "grid"}>
+            aria-label="Grid view" aria-pressed={view === "grid"}>
             <LayoutGrid size={14} />
           </button>
           <button className={`pill ${view === "list" ? "on" : ""}`} onClick={() => setView("list")}
-            aria-label="Tampilan daftar" aria-pressed={view === "list"}>
+            aria-label="List view" aria-pressed={view === "list"}>
             <List size={14} />
           </button>
         </div>
         <button className="btn" onClick={() => fileRef.current?.click()}>
-          <Upload size={15} /> Impor CSV
+          <Upload size={15} /> Import CSV
         </button>
         <input ref={fileRef} type="file" accept=".csv" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) doImport(f); e.target.value = ""; }} />
         <button className="btn grad" onClick={() =>
           setEditing({ name: "", sku: "", category_id: "", description: "", price: 0, stock: 0, is_active: true })}>
-          <Plus size={15} /> Produk
+          <Plus size={15} /> Product
         </button>
       </div>
 
@@ -108,7 +108,7 @@ function ProductsInner() {
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
                   <span className="chip" style={{ fontSize: 12 }}>{p.category_name || "—"}</span>
                   {low && (
-                    <span className="st-badge st-cancelled pulse" style={{ fontSize: 12 }}>Stok rendah</span>
+                    <span className="st-badge st-cancelled pulse" style={{ fontSize: 12 }}>Low stock</span>
                   )}
                 </div>
                 <div style={{ fontWeight: 800, fontSize: 14.5, minHeight: 40 }}>{p.name}</div>
@@ -124,7 +124,7 @@ function ProductsInner() {
                   }} />
                 </div>
                 <div className="muted num" style={{ fontSize: 12.5, marginBottom: 10 }}>
-                  stok {p.stock} unit
+                  {p.stock} in stock
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>
                   <button className="btn small" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}>
@@ -145,15 +145,15 @@ function ProductsInner() {
           {rows !== null && visible.length === 0 && (
             <div className="card" style={{ gridColumn: "1 / -1", textAlign: "center", padding: 44 }}>
               <div style={{ fontWeight: 800, marginBottom: 6 }}>
-                {(q || catFilter || lowOnly) ? "Tidak ada produk untuk filter ini" : "Belum ada produk"}
+                {(q || catFilter || lowOnly) ? "No products for this filter" : "No products yet"}
               </div>
               <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
-                {(q || catFilter || lowOnly) ? "coba reset filter" : "produk dibutuhkan sebelum mencatat order — harganya jadi sumber kebenaran"}
+                {(q || catFilter || lowOnly) ? "try resetting filters" : "products are required before recording orders — their prices are the source of truth"}
               </div>
               {!(q || catFilter || lowOnly) && (
                 <button className="btn grad small" onClick={() =>
                   setEditing({ name: "", sku: "", category_id: "", description: "", price: 0, stock: 0, is_active: true })}>
-                  + Tambah produk pertama
+                  + Add your first product
                 </button>
               )}
             </div>
@@ -166,8 +166,8 @@ function ProductsInner() {
           )) : (
             <table>
               <thead>
-                <tr><th>SKU</th><th>Nama</th><th>Kategori</th>
-                  <th className="right">Harga</th><th className="right">Stok</th><th>Aksi</th></tr>
+                <tr><th>SKU</th><th>Nama</th><th>Category</th>
+                  <th className="right">Price</th><th className="right">Stock</th><th>Aksi</th></tr>
               </thead>
               <tbody>
                 {visible.map((p) => (
@@ -198,12 +198,12 @@ function ProductsInner() {
                 ))}
                 {visible.length === 0 && (
                   <tr><td colSpan={6} style={{ textAlign: "center", padding: 44 }}>
-                    <div style={{ fontWeight: 800, marginBottom: 6 }}>Belum ada produk</div>
+                    <div style={{ fontWeight: 800, marginBottom: 6 }}>No products yet</div>
                     <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
                       produk dibutuhkan sebelum mencatat order</div>
                     <button className="btn grad small" onClick={() =>
                       setEditing({ name: "", sku: "", category_id: "", description: "", price: 0, stock: 0, is_active: true })}>
-                      + Tambah produk pertama
+                      + Add your first product
                     </button>
                   </td></tr>
                 )}
@@ -238,7 +238,7 @@ function ProductForm({ initial, cats, onCancel, onSaved }: any) {
       const body = JSON.stringify(payload);
       if (isNew) await api("/products", { method: "POST", body });
       else await api(`/products/${f.id}`, { method: "PATCH", body });
-      toast.success(isNew ? "Produk ditambahkan" : "Produk diperbarui");
+      toast.success(isNew ? "Product added" : "Product updated");
       onSaved();
     } catch (e: any) { setErr(e.message); }
   };
@@ -246,7 +246,7 @@ function ProductForm({ initial, cats, onCancel, onSaved }: any) {
   return (
     <div className="card">
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
-        <h3 style={{ fontWeight: 800 }}>{isNew ? "Produk baru" : `Edit: ${initial.name}`}</h3>
+        <h3 style={{ fontWeight: 800 }}>{isNew ? "Product baru" : `Edit: ${initial.name}`}</h3>
         <button className="btn ghost small" onClick={onCancel} aria-label="Tutup form">
           <X size={16} aria-hidden="true" />
         </button>
@@ -257,24 +257,24 @@ function ProductForm({ initial, cats, onCancel, onSaved }: any) {
         <label className="field">Nama
           <input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </label>
-        <label className="field">SKU (opsional)
+        <label className="field">SKU (optional)
           <input value={f.sku || ""} onChange={(e) => setF({ ...f, sku: e.target.value })} />
         </label>
-        <label className="field">Kategori
+        <label className="field">Category
           <select value={f.category_id || ""} onChange={(e) => setF({ ...f, category_id: e.target.value })}>
-            <option value="">Tanpa kategori</option>
+            <option value="">No category</option>
             {cats.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        <label className="field">Deskripsi
+        <label className="field">Description
           <textarea value={f.description || ""} onChange={(e) => setF({ ...f, description: e.target.value })} />
         </label>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <label className="field">Harga
+          <label className="field">Price
             <input type="number" min={0} required value={f.price}
               onChange={(e) => setF({ ...f, price: e.target.value })} />
           </label>
-          <label className="field">Stok
+          <label className="field">Stock
             <input type="number" min={0} required value={f.stock}
               onChange={(e) => setF({ ...f, stock: e.target.value })} />
           </label>
@@ -283,7 +283,7 @@ function ProductForm({ initial, cats, onCancel, onSaved }: any) {
           fontSize: 13, fontWeight: 600 }}>
           <input type="checkbox" checked={!!f.is_active} style={{ width: "auto" }}
             onChange={(e) => setF({ ...f, is_active: e.target.checked })} />
-          Produk aktif
+          Product active
         </label>
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn grad">Simpan</button>
@@ -298,7 +298,7 @@ function Categories({ cats, onChanged }: any) {
   const [name, setName] = useState("");
   return (
     <>
-      <h3 style={{ fontWeight: 800, marginBottom: 12 }}>Kategori</h3>
+      <h3 style={{ fontWeight: 800, marginBottom: 12 }}>Category</h3>
       <div className="pillrow mb">
         {cats.map((c: any) => (
           <span key={c.id} className="chip" style={{ padding: "6px 12px" }}>
@@ -319,12 +319,12 @@ function Categories({ cats, onChanged }: any) {
         try {
           await api("/categories", { method: "POST", body: JSON.stringify({ name }) });
           setName(""); onChanged();
-          toast.success("Kategori ditambahkan");
+          toast.success("Category ditambahkan");
         } catch (e: any) { toast.error(e.message); }
       }}>
-        <input placeholder="Kategori baru…" value={name} onChange={(e) => setName(e.target.value)}
+        <input placeholder="Category baru…" value={name} onChange={(e) => setName(e.target.value)}
           required aria-label="Nama kategori baru" />
-        <button className="btn"><Plus size={14} /> Tambah</button>
+        <button className="btn"><Plus size={14} /> Add</button>
       </form>
     </>
   );

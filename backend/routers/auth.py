@@ -4,7 +4,7 @@ Urutan migrasi startup (aman untuk MySQL maupun MariaDB):
 1. CREATE TABLE IF NOT EXISTS users (+ kolom store_name)
 2. Buat akun demo bila users kosong dan DEMO_USER_* terisi
 3. Tambah kolom owner_id (cek information_schema.columns dulu — ADD COLUMN IF
-   NOT EXISTS tidak didukung MySQL) + index
+   NOT EXISTS not supported by MySQL) + index
 4. Assign data lama (owner_id NULL) ke akun demo
 5. UNIQUE per-owner: drop index UNIQUE lama (cari nama via
    information_schema.statistics), buat UNIQUE(owner_id, kolom)
@@ -111,7 +111,7 @@ def ensure_demo_user():
                 "INSERT INTO users (name, email, password_hash, role, store_name) "
                 "VALUES (%s, %s, %s, 'owner', 'Toko Demo Skincare')",
                 (name, email, hashed.decode()))
-            print(f"[auth] akun demo dibuat: {email}")
+            print(f"[auth] demo account created: {email}")
 
 
 def ensure_owner_columns():
@@ -130,7 +130,7 @@ def ensure_owner_columns():
                     try:
                         cur.execute(f"CREATE INDEX `{idx}` ON `{table}` (owner_id)")
                     except Exception:
-                        pass  # index bisa sudah ada dengan nama lain
+                        pass  # index may already exist under another name
 
             # 4. assign data lama (NULL) ke akun demo — sekali
             demo_email = os.getenv("DEMO_USER_EMAIL", "").strip().lower()
@@ -168,7 +168,7 @@ def ensure_owner_columns():
                             f"ALTER TABLE `{table}` ADD CONSTRAINT `{comp}` "
                             f"UNIQUE (`owner_id`, `{column}`)")
                     except Exception:
-                        pass  # sudah ada / data duplikat lama menghalangi
+                        pass  # already exists / legacy duplicate data blocks it
 
 
 def purge_old_guests():
@@ -190,9 +190,9 @@ def purge_old_guests():
                             pass
                     cur.execute("DELETE FROM users WHERE id = %s", (gid,))
                 if guests:
-                    print(f"[auth] {len(guests)} akun guest kedaluwarsa dihapus")
+                    print(f"[auth] {len(guests)} expired guest accounts removed")
     except Exception as e:
-        print(f"[auth] purge guest gagal: {e}")
+        print(f"[auth] guest purge failed: {e}")
 
 
 class LoginIn(BaseModel):
@@ -214,7 +214,7 @@ def _normalize_email(email: str) -> str:
 def _make_token(user: dict) -> str:
     if not JWT_SECRET:
         raise HTTPException(500, detail=fail(
-            "SERVER_CONFIG", "JWT_SECRET belum diisi di server — login tidak tersedia"))
+            "SERVER_CONFIG", "JWT_SECRET is not set on the server — login is unavailable"))
     payload = {
         "sub": str(user["id"]),
         "email": user["email"],
@@ -232,7 +232,7 @@ def _check_rate_limit(email: str, ip: str) -> None:
     if len(attempts) >= ATTEMPT_MAX:
         raise HTTPException(429, detail=fail(
             "TOO_MANY_ATTEMPTS",
-            "Terlalu banyak percobaan gagal — coba lagi dalam 5 menit"))
+            "Too many failed attempts — try again in 5 minutes"))
     _LOGIN_ATTEMPTS[key] = attempts
 
 
@@ -249,7 +249,7 @@ def ai_rate_limit(user_id: int) -> None:
     if usage["count"] >= AI_DAILY_LIMIT:
         raise HTTPException(429, detail=fail(
             "AI_LIMIT_REACHED",
-            f"Batas {AI_DAILY_LIMIT} panggilan AI/hari tercapai — coba lagi besok"))
+            f"Daily AI limit of {AI_DAILY_LIMIT} calls reached — try again tomorrow"))
     usage["count"] += 1
 
 
@@ -263,10 +263,10 @@ def login(body: LoginIn, request: Request):
             cur.execute("SELECT id, name, email, password_hash, role, store_name "
                         "FROM users WHERE email = %s", (email,))
             user = cur.fetchone()
-    # pesan gagal selalu generik — jangan bocorkan mana yang salah
+    # failure message is always generic — never reveal which part was wrong
     if not user or not bcrypt.checkpw(body.password.encode(), user["password_hash"].encode()):
         _record_failed_attempt(email, ip)
-        raise HTTPException(401, detail=fail("AUTH_FAILED", "Email atau password salah"))
+        raise HTTPException(401, detail=fail("AUTH_FAILED", "Email or password is incorrect"))
     token = _make_token(user)
     return ok({"token": token,
                "user": {"id": user["id"], "name": user["name"],
@@ -287,29 +287,29 @@ def _create_user(cur, name: str, email: str, password: str, role: str,
 
 @router.post("/auth/register")
 def register(body: RegisterIn, request: Request):
-    """Daftar akun baru — auto-login. Toko baru mulai KOSONG + kategori 'Umum'."""
+    """Register a new account — auto-login. The new store starts EMPTY + a default category."""
     ip = request.client.host if request.client else "?"
     email = _normalize_email(body.email)
     _check_rate_limit(email, ip)
     if not EMAIL_RE.match(email):
-        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Format email tidak valid"))
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Invalid email format"))
     if len(body.password) < 8:
         raise HTTPException(400, detail=fail(
-            "VALIDATION_ERROR", "Password minimal 8 karakter"))
+            "VALIDATION_ERROR", "Password must be at least 8 characters"))
     if not body.name.strip():
-        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Nama wajib diisi"))
-    store = body.store_name.strip() or f"Toko {body.name.strip()}"
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Name is required"))
+    store = body.store_name.strip() or f"{body.name.strip()}'s Store"
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT id FROM users WHERE email = %s", (email,))
             if cur.fetchone():
                 raise HTTPException(409, detail=fail(
-                    "EMAIL_TAKEN", "Email sudah terdaftar — masuk atau pakai email lain"))
+                    "EMAIL_TAKEN", "Email already registered — sign in or use another email"))
             user = _create_user(cur, body.name, email, body.password, "owner", store)
-            # kategori default supaya form produk tidak buntu
+            # default category so the product form is not stuck
             cur.execute(
                 "INSERT INTO product_categories (name, description, owner_id) "
-                "VALUES ('Umum', 'Kategori default', %s)", (user["id"],))
+                "VALUES ('General', 'Default category', %s)", (user["id"],))
     token = _make_token(user)
     return ok({"token": token, "user": user})
 
@@ -324,23 +324,23 @@ def demo_login(request: Request):
     password = secrets.token_hex(12)
     with db() as conn:
         with conn.cursor() as cur:
-            user = _create_user(cur, "Tamu Demo", email, password, "guest",
-                                "Toko Demo Tamu")
+            user = _create_user(cur, "Demo Guest", email, password, "guest",
+                                "Demo Guest Store")
             _seed_demo_for(cur, user["id"])
     token = _make_token(user)
     return ok({"token": token, "user": user,
-               "note": "Akun tamu — data hilang setelah 24 jam"})
+               "note": "Guest account — data is removed after 24 hours"})
 
 
 def _seed_demo_for(cur, owner: int):
-    """Isi toko contoh untuk owner (dipakai guest demo)."""
+    """Fill a demo store for the owner (used by demo guests)."""
     cur.execute("SELECT COUNT(*) AS n FROM products WHERE owner_id = %s", (owner,))
     if cur.fetchone()["n"] > 0:
         return
-    for cname in ("Serum", "Cleanser", "Umum"):
+    for cname in ("Serum", "Cleanser", "General"):
         cur.execute(
             "INSERT INTO product_categories (name, description, owner_id) "
-            "VALUES (%s, %s, %s)", (cname, f"Kategori {cname.lower()}", owner))
+            "VALUES (%s, %s, %s)", (cname, f"{cname} category", owner))
     cur.execute("SELECT id FROM product_categories WHERE owner_id=%s AND name='Serum'",
                 (owner,))
     cat_serum = cur.fetchone()["id"]
@@ -359,7 +359,7 @@ def _seed_demo_for(cur, owner: int):
         cur.execute(
             "INSERT INTO products (category_id, sku, name, description, price, "
             "stock, is_active, owner_id) VALUES (%s,%s,%s,%s,%s,%s,1,%s)",
-            (cat, f"DEMO-{i:03d}", name, f"Produk {name}", price, stock, owner))
+            (cat, f"DEMO-{i:03d}", name, f"Product {name}", price, stock, owner))
     customers = [
         ("Siti Aminah", "siti@example.com", "shopee"),
         ("Budi Santoso", "budi@example.com", "tokopedia"),
@@ -408,14 +408,14 @@ def get_current_user(request: Request) -> dict:
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
         raise HTTPException(401, detail=fail(
-            "UNAUTHORIZED", "Login diperlukan — kirim header Authorization Bearer"))
+            "UNAUTHORIZED", "Login required — send an Authorization Bearer header"))
     token = auth[7:].strip()
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except jwt.ExpiredSignatureError:
-        raise HTTPException(401, detail=fail("UNAUTHORIZED", "Sesi berakhir — login ulang"))
+        raise HTTPException(401, detail=fail("UNAUTHORIZED", "Session expired — please sign in again"))
     except jwt.InvalidTokenError:
-        raise HTTPException(401, detail=fail("UNAUTHORIZED", "Token tidak valid"))
+        raise HTTPException(401, detail=fail("UNAUTHORIZED", "Invalid token"))
     return {"id": int(payload["sub"]), "email": payload["email"],
             "name": payload["name"], "role": payload["role"]}
 

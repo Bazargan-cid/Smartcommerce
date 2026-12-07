@@ -50,17 +50,17 @@ function OrdersInner() {
       <div className="topbar">
         <div>
           <h1>Order</h1>
-          <div className="sub">Total dihitung backend dari harga di database; stok dicek lalu dikurangi.</div>
+          <div className="sub">Totals are computed by the backend from database prices; stock is checked then reduced.</div>
         </div>
       </div>
 
       <div className="pillrow mb">
-        <button className={`pill ${!status ? "on" : ""}`} onClick={() => setStatus("")}>Semua status</button>
+        <button className={`pill ${!status ? "on" : ""}`} onClick={() => setStatus("")}>All statuses</button>
         {STATUSES.map((s) => (
           <button key={s} className={`pill ${status === s ? "on" : ""}`} onClick={() => setStatus(s)}>{s}</button>
         ))}
         <span style={{ width: 8 }} />
-        <button className={`pill ${!channel ? "on" : ""}`} onClick={() => setChannel("")}>Semua channel</button>
+        <button className={`pill ${!channel ? "on" : ""}`} onClick={() => setChannel("")}>All channels</button>
         {CHANNELS.map((c) => (
           <button key={c} className={`pill ${channel === c ? "on" : ""}`} onClick={() => setChannel(c)}>
             {c[0].toUpperCase() + c.slice(1)}
@@ -69,7 +69,7 @@ function OrdersInner() {
         <span style={{ flex: 1 }} />
         <CsvImportButton onDone={load} />
         <button className="btn grad" onClick={() => setShowForm(!showForm)}>
-          <Plus size={15} /> Order baru
+          <Plus size={15} /> New order
         </button>
       </div>
 
@@ -85,7 +85,7 @@ function OrdersInner() {
             <thead>
               <tr>
                 <th>#</th><th>Pelanggan</th><th>Channel</th><th>Status</th>
-                <th className="right">Total</th><th>Tanggal</th><th>Aksi</th>
+                <th className="right">Total</th><th>Date</th><th>Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -110,14 +110,14 @@ function OrdersInner() {
               {rows.length === 0 && (
                 <tr><td colSpan={7} style={{ textAlign: "center", padding: 44 }}>
                   <div style={{ fontWeight: 800, marginBottom: 6 }}>
-                    {(status || channel) ? "Tidak ada order untuk filter ini" : "Belum ada order"}
+                    {(status || channel) ? "No orders for this filter" : "No orders yet"}
                   </div>
                   <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
-                    {(status || channel) ? "coba reset filter" : "order membuat metrik & analisis AI hidup — coba order pertama"}
+                    {(status || channel) ? "try resetting filters" : "orders bring metrics & AI analysis to life — try the first one"}
                   </div>
                   {!(status || channel) && (
                     <button className="btn grad small" onClick={() => setShowForm(true)}>
-                      + Order pertama
+                      + First order
                     </button>
                   )}
                 </td></tr>
@@ -135,14 +135,14 @@ function OrdersInner() {
 function OrderDrawer({ id, onClose }: any) {
   const [orders, setOrders] = useState<any>(null);
   useEffect(() => {
-    api(`/customers/${null}`).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api(`/customers/${null}`).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
     api("/orders?limit=100").then((d: any) => {
       const all: any[] = d.rows;
-      // ambil detail via list; cari yang cocok + items dari endpoint pelanggan tidak tersedia
+      // fetch detail from the list; items come from the order rows
       const o = all.find((x) => x.id === id);
       setOrders(o);
-    }).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
-    api(`/customers/${1}/orders`).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    }).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
+    api(`/customers/${1}/orders`).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
   }, [id]);
   return (
     <>
@@ -150,8 +150,8 @@ function OrderDrawer({ id, onClose }: any) {
       <div className="slidepanel open">
         <div className="head">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <b style={{ fontSize: 16 }}>Detail Order #{id}</b>
-            <button onClick={onClose} aria-label="Tutup detail"
+            <b style={{ fontSize: 16 }}>Order #${id} details</b>
+            <button onClick={onClose} aria-label="Close details"
               style={{ background: "none", border: "none", color: "#fff", cursor: "pointer" }}>
               <X size={20} aria-hidden="true" />
             </button>
@@ -162,7 +162,7 @@ function OrderDrawer({ id, onClose }: any) {
             <div style={{ display: "grid", gap: 12 }}>
               <div className="grid cols-2" style={{ gap: 10 }}>
                 <div className="card" style={{ padding: 14 }}>
-                  <div className="muted" style={{ fontSize: 12.5, fontWeight: 700 }}>PELANGGAN</div>
+                  <div className="muted" style={{ fontSize: 12.5, fontWeight: 700 }}>CUSTOMER</div>
                   <b>{orders.customer_name}</b>
                 </div>
                 <div className="card" style={{ padding: 14 }}>
@@ -171,12 +171,12 @@ function OrderDrawer({ id, onClose }: any) {
                 </div>
               </div>
               <div className="card" style={{ padding: 14 }}>
-                <div className="muted" style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>RINGKASAN</div>
+                <div className="muted" style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>SUMMARY</div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span>Channel</span><span className={`ch-channel ch-${orders.channel}`}>{orders.channel}</span>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8 }}>
-                  <span>Tanggal</span><span className="num">{fmtDate(orders.created_at)}</span>
+                  <span>Date</span><span className="num">{fmtDate(orders.created_at)}</span>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, fontWeight: 800 }}>
                   <span>Total</span><span className="num">{rupiah(orders.total)}</span>
@@ -188,7 +188,7 @@ function OrderDrawer({ id, onClose }: any) {
                     .then(() => { toast.success(`Status → ${s}`); onClose(); })
                     .catch((e: any) => toast.error(e.message));
                 }}>
-                  Ubah status → {s}
+                  Set status → {s}
                 </button>
               ))}
             </div>
@@ -208,7 +208,7 @@ function CsvImportButton({ onDone }: any) {
         const el = document.querySelector<HTMLInputElement>('input[data-csv="orders"]');
         el?.click();
       }}>
-        <Upload size={15} /> Impor CSV
+        <Upload size={15} /> Import CSV
       </button>
       <input data-csv="orders" type="file" accept=".csv" hidden onChange={async (e) => {
         const file = e.target.files?.[0];
@@ -236,8 +236,8 @@ function NewOrderWizard({ onClose, onCreated }: any) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api("/customers?limit=100").then((d: any) => setCustomers(d.rows)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
-    api("/products?limit=100").then((d: any) => setProducts(d.rows)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api("/customers?limit=100").then((d: any) => setCustomers(d.rows)).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
+    api("/products?limit=100").then((d: any) => setProducts(d.rows)).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
   }, []);
 
   const total = items.reduce((s, it) => {
@@ -266,7 +266,7 @@ function NewOrderWizard({ onClose, onCreated }: any) {
   return (
     <div className="card">
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 14 }}>
-        <h3 style={{ fontWeight: 800 }}>Order baru — langkah {step} dari 3</h3>
+        <h3 style={{ fontWeight: 800 }}>New order — langkah {step} dari 3</h3>
         <button className="btn ghost small" onClick={onClose} aria-label="Tutup form">
           <X size={16} aria-hidden="true" />
         </button>
@@ -284,7 +284,7 @@ function NewOrderWizard({ onClose, onCreated }: any) {
         <div style={{ display: "grid", gap: 12, maxWidth: 440 }}>
           <label className="field">Pelanggan
             <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-              <option value="">Pilih pelanggan…</option>
+              <option value="">Pick a customer…</option>
               {customers.map((c) => (
                 <option key={c.id} value={c.id}>{c.name} ({c.email})</option>
               ))}
@@ -296,7 +296,7 @@ function NewOrderWizard({ onClose, onCreated }: any) {
             </select>
           </label>
           <button className="btn grad" disabled={!customerId} onClick={() => setStep(2)}>
-            Lanjut: pilih produk <ChevronRight size={15} />
+            Next: pick products <ChevronRight size={15} />
           </button>
         </div>
       )}
@@ -311,7 +311,7 @@ function NewOrderWizard({ onClose, onCreated }: any) {
                   next[idx] = { ...it, product_id: e.target.value };
                   setItems(next);
                 }}>
-                <option value="">Pilih produk…</option>
+                <option value="">Pick a product…</option>
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} — {rupiah(p.price)} (stok {p.stock})
@@ -338,10 +338,10 @@ function NewOrderWizard({ onClose, onCreated }: any) {
             </button>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn" onClick={() => setStep(1)}><ChevronLeft size={15} /> Kembali</button>
+            <button className="btn" onClick={() => setStep(1)}><ChevronLeft size={15} /> Back</button>
             <button className="btn grad" disabled={!items.some((i) => i.product_id)}
               onClick={() => setStep(3)}>
-              Lanjut: konfirmasi <ChevronRight size={15} />
+              Next: confirm <ChevronRight size={15} />
             </button>
           </div>
         </div>
@@ -350,7 +350,7 @@ function NewOrderWizard({ onClose, onCreated }: any) {
       {step === 3 && (
         <div style={{ display: "grid", gap: 12, maxWidth: 440 }}>
           <div className="card" style={{ padding: 16, background: "#f8faff" }}>
-            <div className="muted" style={{ fontSize: 12.5, fontWeight: 700 }}>PELANGGAN</div>
+            <div className="muted" style={{ fontSize: 12.5, fontWeight: 700 }}>CUSTOMER</div>
             <b>{customers.find((c) => String(c.id) === customerId)?.name}</b>
             <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>channel {channel}</div>
             <div style={{ borderTop: "1px solid var(--border)", margin: "12px 0" }} />
@@ -365,13 +365,13 @@ function NewOrderWizard({ onClose, onCreated }: any) {
             })}
             <div style={{ borderTop: "1px solid var(--border)", margin: "12px 0" }} />
             <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800 }}>
-              <span>Total (dihitung backend)</span><span className="num">{rupiah(total)}</span>
+              <span>Total (backend-computed)</span><span className="num">{rupiah(total)}</span>
             </div>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn" onClick={() => setStep(2)}><ChevronLeft size={15} /> Kembali</button>
+            <button className="btn" onClick={() => setStep(2)}><ChevronLeft size={15} /> Back</button>
             <button className="btn grad" onClick={submit} disabled={busy}>
-              <ShoppingCart size={15} /> {busy ? "Menyimpan…" : "Simpan order"}
+              <ShoppingCart size={15} /> {busy ? "Saving…" : "Save order"}
             </button>
           </div>
         </div>

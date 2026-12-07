@@ -2,7 +2,7 @@
 
 Modul: customers (M1), products (M2), orders+analytics (M3), AI engine (M4).
 Semua angka dihitung SQL; AI hanya menjelaskan dan merekomendasikan.
-Saat start di environment baru (mis. Railway), schema + seed dimuat otomatis.
+Saat start di environment baru (mis. Railway), schema + seed loaded otomatis.
 Data bisnis di-scope per owner (owner_id) — tiap akun punya tokonya sendiri.
 """
 import os
@@ -28,8 +28,8 @@ FRONTEND_ORIGINS = [
 
 
 def _ensure_insight_runs(cur):
-    """Tabel hasil analisis AI — selalu dibuat IF NOT EXISTS (aman untuk
-    database yang sudah terisi; tidak pernah me-reset data)."""
+    """AI analysis results table — always created IF NOT EXISTS (safe for
+    populated databases; never resets data)."""
     cur.execute(
         "CREATE TABLE IF NOT EXISTS insight_runs ("
         "  id INT AUTO_INCREMENT PRIMARY KEY,"
@@ -40,7 +40,7 @@ def _ensure_insight_runs(cur):
 
 def _init_db():
     """Muat schema.sql + seed.sql sekali saat database masih kosong.
-    Aman dipanggil berulang: tabel dibuat IF NOT EXISTS, seed dicek dulu."""
+    Safe to call repeatedly: tables are IF NOT EXISTS, seed is checked first."""
     try:
         conn = pymysql.connect(
             host=os.getenv("DB_HOST", "localhost"),
@@ -58,17 +58,17 @@ def _init_db():
                 for path in ("schema.sql", "seed.sql", "seed/seed.sql"):
                     if os.path.exists(path):
                         sql = open(path, encoding="utf-8").read()
-                        # pisahkan per statement (file kita tidak punya delimiter khusus)
+                        # split per statement (our files have no special delimiters)
                         for stmt in sql.split(";"):
                             stmt = stmt.strip()
                             if stmt:
                                 cur.execute(stmt)
-                print("[init] schema + seed dimuat")
+                print("[init] schema + seed loaded")
             else:
-                print("[init] database sudah terisi — lewati seed")
+                print("[init] database already populated — skipping seed")
         conn.close()
     except Exception as e:
-        print(f"[init] gagal inisialisasi DB (backend tetap jalan): {e}")
+        print(f"[init] DB init failed (backend keeps running): {e}")
 
 
 app = FastAPI(title="SmartCommerce AI", version="2.0.0")
@@ -84,7 +84,7 @@ app.add_middleware(
 
 @app.on_event("startup")
 def startup():
-    # init di thread terpisah supaya startup tidak terblokir oleh DB lambat
+    # init in a separate thread so startup is not blocked by a slow DB
     def _start():
         _init_db()
         try:
@@ -93,7 +93,7 @@ def startup():
             auth_router.ensure_owner_columns()
             auth_router.purge_old_guests()
         except Exception as e:
-            print(f"[auth] init gagal: {e}")
+            print(f"[auth] init failed: {e}")
     threading.Thread(target=_start, daemon=True).start()
 
 
@@ -111,7 +111,7 @@ def seed_demo(user: dict = Depends(auth_router.get_current_user)):
     csv_path = "seed/sample_orders.csv"
     if not os.path.exists(csv_path):
         return {"success": False, "error": {"code": "NOT_FOUND",
-                "message": "sample_orders.csv tidak ditemukan"}}
+                "message": "sample_orders.csv not found"}}
     owner = user["id"]
     rows = list(csv.DictReader(open(csv_path, encoding="utf-8")))
 
@@ -122,7 +122,7 @@ def seed_demo(user: dict = Depends(auth_router.get_current_user)):
             if cur.fetchone()["n"] > 0:
                 return {"success": False, "error": {
                     "code": "ALREADY_SEEDED",
-                    "message": "Toko kamu sudah punya data order"}}
+                    "message": "Your store already has order data"}}
 
             # 1. produk contoh (kategori Serum/Cleanser sederhana) milik owner
             cur.execute(
@@ -131,7 +131,7 @@ def seed_demo(user: dict = Depends(auth_router.get_current_user)):
                 for cname in ("Serum", "Cleanser"):
                     cur.execute(
                         "INSERT INTO product_categories (name, description, owner_id) "
-                        "VALUES (%s, %s, %s)", (cname, f"Kategori {cname.lower()}", owner))
+                        "VALUES (%s, %s, %s)", (cname, f"{cname} category", owner))
                 cur.execute(
                     "SELECT id FROM product_categories WHERE owner_id = %s AND name='Serum'",
                     (owner,))
@@ -154,7 +154,7 @@ def seed_demo(user: dict = Depends(auth_router.get_current_user)):
                         "price, stock, is_active, owner_id) "
                         "VALUES (%s,%s,%s,%s,%s,%s,1,%s)",
                         (cat, f"DEMO-{name.upper()[:12].replace(' ', '')}", name,
-                         f"Produk {name}", price, stock, owner))
+                         f"Product {name}", price, stock, owner))
 
             # 2. pelanggan contoh milik owner
             cur.execute("SELECT COUNT(*) AS n FROM customers WHERE owner_id = %s", (owner,))

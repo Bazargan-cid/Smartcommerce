@@ -19,13 +19,13 @@ const CH_COLOR: Record<string, string> = {
 };
 
 const LOOP = [
-  { label: "Data toko", desc: "Pelanggan, produk, dan order masuk dari semua channel — CRM, katalog, dan order adalah sumber data." },
-  { label: "Hitung metrik", desc: "Backend menghitung revenue, produk terlaris, repeat purchase, dan pembatalan dengan SQL — angka pasti, bukan tebakan." },
-  { label: "Deteksi gap", desc: "Aturan + ambang batas mencari 7 jenis gap: stok mati, best-seller hampir habis, pelanggan tidak aktif, dan lainnya." },
-  { label: "AI merekomendasikan", desc: "AI membaca data gap nyata (RAG), lalu menjelaskan risikonya dan menyarankan satu tindakan konkret." },
-  { label: "Owner pilih", desc: "Kamu memutuskan aksinya: buat kampanye win-back, promo bundling, restock, atau program loyalitas." },
-  { label: "AI buat konten", desc: "AI menulis konten kampanye siap kirim untuk WhatsApp, email, atau Instagram — hanya menyebut harga & stok nyata." },
-  { label: "Order baru", desc: "Kampanye berjalan, order baru masuk, data kembali diperbarui — lingkaran pertumbuhan berputar lagi." },
+  { label: "Store data", desc: "Pelanggan, produk, dan orders masuk dari semua channel — CRM, katalog, dan orders adalah sumber data." },
+  { label: "Compute metrics", desc: "The backend computes revenue, best sellers, repeat purchase, and cancellations with SQL — exact numbers, not guesses." },
+  { label: "Detect gaps", desc: "Rules + thresholds scan for 7 gap types: dead stock, near-out best sellers, inactive customers, and more." },
+  { label: "AI recommends", desc: "AI reads the real gap data (RAG), explains the risk, and suggests one concrete action." },
+  { label: "Owner decides", desc: "You decide the action: win-back campaign, bundle promo, restock, or loyalty program." },
+  { label: "AI writes content", desc: "AI writes ready-to-send campaign copy for WhatsApp, email, or Instagram — only real prices & stock." },
+  { label: "New orders", desc: "Kampanye berjalan, orders baru masuk, data kembali diperbarui — lingkaran pertumbuhan berputar lagi." },
 ];
 
 export default function DashboardPage() {
@@ -45,22 +45,22 @@ export default function DashboardPage() {
   useEffect(() => {
     api("/auth/me").then((u: any) => {
       setOwnerName(u?.name || "Owner");
-      setNameToko(u?.name_toko || "");
+      setNameToko(u?.store_name || "");
     }).catch(() => {});
   }, []);
 
   useEffect(() => {
     const q = `days=${days}${channel ? `&channel=${channel}` : ""}`;
     api(`/analytics/summary?${q}`).then(setSummary).catch((e) => setErr(e.message));
-    api(`/analytics/revenue-trend?${q}`).then(setTrend).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api(`/analytics/revenue-trend?${q}`).then(setTrend).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
     api(`/analytics/top-products?limit=5&days=${days === "all" ? 30 : days}`)
-      .then(setTop).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+      .then(setTop).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
     if (!channel) {
-      api(`/analytics/by-channel?days=${days === "all" ? 30 : days}`).then(setByCh).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+      api(`/analytics/by-channel?days=${days === "all" ? 30 : days}`).then(setByCh).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
     } else {
       setByCh([]);
     }
-    api("/insights").then((d: any) => setGapCount(d?.gaps?.length || 0)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api("/insights").then((d: any) => setGapCount(d?.gaps?.length || 0)).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
   }, [days, channel]);
 
   const pct = (cur: number, prev: number) =>
@@ -69,7 +69,7 @@ export default function DashboardPage() {
   const [greet, setGreet] = useState("");
   useEffect(() => {
     const hour = new Date().getHours();
-    setGreet(hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang"
+    setGreet(hour < 11 ? "Good morning" : hour < 15 ? "Selamat siang"
       : hour < 19 ? "Selamat sore" : "Selamat malam");
   }, []);
 
@@ -80,8 +80,8 @@ export default function DashboardPage() {
           <h1>{greet ? `${greet}, ${ownerName}` : "Dashboard"}</h1>
           <div className="sub">
             {summary
-              ? `${nameToko || "Toko kamu"} mencatat ${rupiah(summary.revenue)} dari ${summary.orders_count} order selesai${channel ? ` di channel ${channel}` : ""}.`
-              : "Memuat ringkasan toko…"}
+              ? `${nameToko || "Your store"} recorded ${rupiah(summary.revenue)} from ${summary.orders_count} completed orders${channel ? ` on ${channel}` : ""}.`
+              : "Loading store summary…"}
           </div>
         </div>
         <div className="avatar">O</div>
@@ -90,11 +90,11 @@ export default function DashboardPage() {
       <div className="pillrow mb">
         {["7", "30", "90", "all"].map((d) => (
           <button key={d} className={`pill num ${days === d ? "on" : ""}`} onClick={() => setDays(d)}>
-            {d === "all" ? "Semua" : `${d} hari`}
+            {d === "all" ? "All" : `${d} days`}
           </button>
         ))}
         <span style={{ width: 10 }} />
-        <button className={`pill ${!channel ? "on" : ""}`} onClick={() => setChannel("")}>Semua channel</button>
+        <button className={`pill ${!channel ? "on" : ""}`} onClick={() => setChannel("")}>All channels</button>
         {["shopee", "tokopedia", "lazada", "manual"].map((c) => (
           <button key={c} className={`pill ${channel === c ? "on" : ""}`} onClick={() => setChannel(c)}>
             {c[0].toUpperCase() + c.slice(1)}
@@ -107,7 +107,7 @@ export default function DashboardPage() {
       {summary && summary.orders_count === 0 && summary.products_count === 0 && (
         <div className="card" style={{ textAlign: "center", padding: 36, marginBottom: 16 }}>
           <div style={{ fontWeight: 800, fontSize: 17, marginBottom: 6 }}>
-            Selamat datang di {nameToko || "toko barumu"}! 🎉
+            Welcome to {nameToko || "your new store"}! 🎉
           </div>
           <div className="muted" style={{ fontSize: 13.5, marginBottom: 18, lineHeight: 1.55 }}>
             Toko ini masih kosong — mulai dari salah satu langkah di bawah, atau muat
@@ -115,21 +115,21 @@ export default function DashboardPage() {
           </div>
           <div className="grid cols-3" style={{ textAlign: "left", marginBottom: 18 }}>
             <Link href="/products" className="card lift" style={{ textDecoration: "none", color: "inherit", padding: 16 }}>
-              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>1. Tambah produk pertama</div>
+              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>1. Add your first product</div>
               <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-                Katalog + stok — harga di sini jadi sumber kebenaran order.
+                Katalog + stok — harga di sini jadi sumber kebenaran orders.
               </div>
             </Link>
             <Link href="/customers" className="card lift" style={{ textDecoration: "none", color: "inherit", padding: 16 }}>
-              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>2. Tambah pelanggan</div>
+              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>2. Add customers</div>
               <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-                Data pelanggan jadi bahan segmen &amp; target kampanye AI.
+                Customer data feeds segmentation &amp; AI campaign targeting.
               </div>
             </Link>
             <Link href="/orders" className="card lift" style={{ textDecoration: "none", color: "inherit", padding: 16 }}>
-              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>3. Catat order pertama</div>
+              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>3. Catat orders pertama</div>
               <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-                Order masuk → metrik &amp; analisis AI mulai hidup.
+                Orders flow in → metrics &amp; AI analysis come alive.
               </div>
             </Link>
           </div>
@@ -139,16 +139,16 @@ export default function DashboardPage() {
               setSeeding(true);
               try {
                 await api("/seed-demo", { method: "POST" });
-                toast.success("Data contoh dimuat — dashboard diperbarui");
+                toast.success("Sample data loaded — dashboard refreshed");
                 window.location.reload();
               } catch (e: any) {
-                toast.error(e?.message || "Gagal memuat data contoh");
+                toast.error(e?.message || "Failed to load sample data");
               }
               setSeeding(false);
             }}
             disabled={seeding}
           >
-            <Database size={15} /> {seeding ? "Memuat…" : "Muat data contoh"}
+            <Database size={15} /> {seeding ? "Memuat…" : "Load sample data"}
           </button>
         </div>
       )}
@@ -158,18 +158,18 @@ export default function DashboardPage() {
         <StatCard label="Revenue" icon={<Wallet size={20} />} iconBg="#eef2ff" iconColor="#6366f1"
           value={summary ? rupiah(summary.revenue) : "—"}
           delta={summary ? pct(summary.revenue, summary.revenue_previous) : null} />
-        <StatCard label="Order selesai" icon={<ShoppingCart size={20} />} iconBg="#ecfdf5" iconColor="#059669"
+        <StatCard label="Completed orders" icon={<ShoppingCart size={20} />} iconBg="#ecfdf5" iconColor="#059669"
           value={summary?.orders_count ?? "—"} delta={null} />
-        <StatCard label="Nilai rata-rata" icon={<CircleDollarSign size={20} />} iconBg="#fff7ed" iconColor="#d97706"
-          value={summary ? rupiah(summary.avg_order_value) : "—"} delta={null} />
-        <StatCard label="Order dibatalkan" icon={<TrendingDown size={20} />} iconBg="#fef2f2" iconColor="#dc2626"
+        <StatCard label="Average order value" icon={<CircleDollarSign size={20} />} iconBg="#fff7ed" iconColor="#d97706"
+          value={summary ? rupiah(summary.avg_orders_value) : "—"} delta={null} />
+        <StatCard label="Cancelled orders" icon={<TrendingDown size={20} />} iconBg="#fef2f2" iconColor="#dc2626"
           value={summary?.cancelled_count ?? "—"} delta={null} />
       </div>
 
       {/* Grafik */}
       <div className="grid cols-8-4 mt">
         <div className="card lift">
-          <h2 style={{ marginBottom: 14, fontWeight: 800, fontSize: 16 }}>Tren revenue harian</h2>
+          <h2 style={{ marginBottom: 14, fontWeight: 800, fontSize: 16 }}>Daily revenue trend</h2>
           {trend.length ? (
             <ResponsiveContainer width="100%" height={230}>
               <AreaChart data={trend}>
@@ -193,7 +193,7 @@ export default function DashboardPage() {
         </div>
 
         <div className="card lift">
-          <h2 style={{ marginBottom: 6, fontWeight: 800, fontSize: 16 }}>Revenue per channel</h2>
+          <h2 style={{ marginBottom: 6, fontWeight: 800, fontSize: 16 }}>Revenue by channel</h2>
           {byCh.length ? (
             <>
               <ResponsiveContainer width="100%" height={150}>
@@ -208,7 +208,7 @@ export default function DashboardPage() {
                 <div key={c.channel} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 7, fontSize: 13 }}>
                   <span className={`ch-channel ch-${c.channel}`}>{c.channel}</span>
                   <span className="num" style={{ fontWeight: 700 }}>{rupiah(c.revenue)}</span>
-                  <span className="muted num" style={{ fontSize: 12.5 }}>{c.orders} order</span>
+                  <span className="muted num" style={{ fontSize: 12.5 }}>{c.orders} orders</span>
                 </div>
               ))}
             </>
@@ -219,7 +219,7 @@ export default function DashboardPage() {
       {/* Top produk + spotlight AI */}
       <div className="grid cols-2 mt">
         <div className="card lift">
-          <h2 style={{ marginBottom: 14, fontWeight: 800, fontSize: 16 }}>Produk terlaris</h2>
+          <h2 style={{ marginBottom: 14, fontWeight: 800, fontSize: 16 }}>Best sellers</h2>
           {top.map((t, i) => {
             const max = top[0]?.sold || 1;
             return (
@@ -240,7 +240,7 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <div className="right">
-                  <div className="num" style={{ fontWeight: 800 }}>{t.sold} terjual</div>
+                  <div className="num" style={{ fontWeight: 800 }}>{t.sold} sold</div>
                   <div className="muted num" style={{ fontSize: 12.5 }}>{rupiah(t.revenue)}</div>
                 </div>
               </div>
@@ -258,8 +258,8 @@ export default function DashboardPage() {
               <Sparkles size={20} />
             </div>
             <div>
-              <div style={{ fontWeight: 800, fontSize: 16 }}>AI menemukan {gapCount} gap di toko kamu</div>
-              <div style={{ fontSize: 12.5, opacity: 0.75 }}>Angka dihitung SQL dari data nyata — AI menjelaskan & merekomendasikan.</div>
+              <div style={{ fontWeight: 800, fontSize: 16 }}>AI found {gapCount} gaps in your store</div>
+              <div style={{ fontSize: 12.5, opacity: 0.75 }}>Numbers are computed with SQL from real data — AI explains & recommends.</div>
             </div>
           </div>
           <div>
@@ -295,18 +295,18 @@ export default function DashboardPage() {
                   border: "1px solid rgba(255,255,255,.18)",
                 }}
               >
-                <b>Langkah {activeStep + 1} — {LOOP[activeStep].label}:</b>{" "}
+                <b>Step {activeStep + 1} — {LOOP[activeStep].label}:</b>{" "}
                 {LOOP[activeStep].desc}
               </div>
             )}
             {activeStep === null && (
               <div style={{ fontSize: 12, opacity: 0.6 }}>
-                Klik langkah mana pun untuk melihat penjelasannya.
+                Click any step to see what it does.
               </div>
             )}
           </div>
           <Link href="/insights" className="btn grad" style={{ textDecoration: "none", alignSelf: "flex-start" }}>
-            Lihat analisis AI <ArrowRight size={15} />
+            View AI analysis <ArrowRight size={15} />
           </Link>
         </div>
       </div>
@@ -324,7 +324,7 @@ function StatCard({ label, value, delta, icon, iconBg, iconColor }: any) {
         {delta !== null && delta !== undefined && (
           <div className={`delta ${delta >= 0 ? "up" : "down"}`}>
             {delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-            {delta >= 0 ? "+" : ""}{delta}% vs periode sebelumnya
+            {delta >= 0 ? "+" : ""}{delta}% vs previous period
           </div>
         )}
       </div>

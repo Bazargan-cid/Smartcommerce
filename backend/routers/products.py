@@ -68,7 +68,7 @@ def get_product(product_id: int, user: dict = Depends(get_current_user)):
                 "WHERE p.id=%s AND p.owner_id=%s", (product_id, user["id"]))
             p = cur.fetchone()
             if not p:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Produk tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Product not found"))
     return ok(p)
 
 
@@ -81,7 +81,7 @@ def availability(product_id: int, user: dict = Depends(get_current_user)):
                     "WHERE id=%s AND owner_id=%s", (product_id, user["id"]))
             p = cur.fetchone()
             if not p:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Produk tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Product not found"))
     return ok({"product_id": p["id"], "available": p["stock"] > 0 and p["is_active"],
                "stock": p["stock"]})
 
@@ -96,11 +96,11 @@ def patch_stock(product_id: int, body: StockDelta,
                     "FOR UPDATE", (product_id, user["id"]))
             p = cur.fetchone()
             if not p:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Produk tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Product not found"))
             new_stock = p["stock"] + body.delta
             if new_stock < 0:
                 raise HTTPException(400, detail=fail(
-                    "INSUFFICIENT_STOCK", f"Stok tersisa {p['stock']}, tidak cukup"))
+                    "INSUFFICIENT_STOCK", f"Only {p['stock']} left in stock, not enough"))
             cur.execute("UPDATE products SET stock=%s WHERE id=%s AND owner_id=%s",
                             (new_stock, product_id, user["id"]))
     return ok({"product_id": product_id, "stock": new_stock})
@@ -131,7 +131,7 @@ def update_product(product_id: int, body: ProductIn,
                 (body.category_id, body.sku, body.name, body.description,
                  body.price, body.stock, int(body.is_active), product_id, user["id"]))
             if cur.rowcount == 0:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Produk tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Product not found"))
     return ok({"id": product_id, **body.model_dump()})
 
 
@@ -142,7 +142,7 @@ def delete_product(product_id: int, user: dict = Depends(get_current_user)):
             cur.execute("DELETE FROM products WHERE id=%s AND owner_id=%s",
                         (product_id, user["id"]))
             if cur.rowcount == 0:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Produk tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Product not found"))
     return ok({"deleted": product_id})
 
 
@@ -166,7 +166,7 @@ async def import_products(file: UploadFile = File(...),
                          float(row["price"]), int(row.get("stock") or 0), user["id"]))
                     imported += 1
                 except Exception as e:
-                    errors.append({"row": i, "message": f"baris tidak valid ({e})"})
+                    errors.append({"row": i, "message": f"invalid row ({e})"})
     return ok({"imported": imported, "failed": len(errors), "errors": errors[:20]})
 
 
@@ -207,7 +207,7 @@ def update_category(category_id: int, body: CategoryIn,
                 "WHERE id=%s AND owner_id=%s",
                 (body.name, body.description, category_id, user["id"]))
             if cur.rowcount == 0:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Kategori tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Category not found"))
     return ok({"id": category_id, **body.model_dump()})
 
 
@@ -218,5 +218,5 @@ def delete_category(category_id: int, user: dict = Depends(get_current_user)):
             cur.execute("DELETE FROM product_categories "
                     "WHERE id=%s AND owner_id=%s", (category_id, user["id"]))
             if cur.rowcount == 0:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Kategori tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Category not found"))
     return ok({"deleted": category_id})

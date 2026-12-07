@@ -13,6 +13,10 @@ const SEGMENTS = [
   { key: "baru", icon: Baby, grad: "linear-gradient(135deg,#1d4ed8,#1e40af)", soft: "#eff6ff" },
 ];
 
+const SEG_LABEL: Record<string, string> = {
+  VIP: "VIP", aktif: "active", tidak_aktif: "inactive", baru: "new",
+};
+
 const SEG_COLORS: Record<string, string> = {
   VIP: "#b45309", aktif: "#047857", tidak_aktif: "#475569", baru: "#1d4ed8",
 };
@@ -38,7 +42,7 @@ export default function SegmentationPage() {
     setBusy(true);
     try {
       const res = await api("/segments/recalculate", { method: "POST", body: "{}" });
-      toast.success("Segmentasi dihitung ulang: " +
+      toast.success("Segments recalculated: " +
         Object.entries(res.assigned).map(([k, v]) => `${k} ${v}`).join(", "));
       load();
     } catch (e: any) { toast.error(e.message); }
@@ -52,14 +56,14 @@ export default function SegmentationPage() {
     <>
       <div className="topbar">
         <div>
-          <h1>Segmentasi Pelanggan</h1>
+          <h1>Customer Segmentation</h1>
           <div className="sub">
-            VIP ≥4 order &amp; belanja ≥1jt · aktif: order ≤30 hari · tidak aktif: &gt;90 hari · baru: belum order.
+            VIP: ≥4 orders &amp; spend ≥1M · active: ordered ≤30 days · inactive: &gt;90 days · new: never ordered.
           </div>
         </div>
         <button className="btn grad" onClick={recalc} disabled={busy}>
           <RefreshCw size={15} className={busy ? "pulse" : ""} />
-          {busy ? "Menghitung…" : "Hitung ulang segmen"}
+          {busy ? "Computing…" : "Recalculate segments"}
         </button>
       </div>
 
@@ -93,7 +97,7 @@ export default function SegmentationPage() {
                   <div>
                     <div className="num" style={{ fontWeight: 800, fontSize: 24 }}>{count}</div>
                     <div style={{ fontWeight: 700, fontSize: 13, opacity: on ? 0.9 : 0.65 }}>
-                      pelanggan {meta.key.replace("_", " ")}
+                      customers {SEG_LABEL[meta.key] || meta.key.replace("_", " ")}
                     </div>
                     <div style={{ fontSize: 12.5, opacity: on ? 0.8 : 0.5, marginTop: 2 }}>
                       {seg?.description || ""}
@@ -105,7 +109,7 @@ export default function SegmentationPage() {
           </div>
 
           <div className="card lift" style={{ display: "grid", placeItems: "center" }}>
-            <div style={{ fontWeight: 800, marginBottom: 4 }}>Sebaran segmen</div>
+            <div style={{ fontWeight: 800, marginBottom: 4 }}>Segment mix</div>
             <div style={{ position: "relative", width: "100%", height: 180 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <RePie>
@@ -119,7 +123,7 @@ export default function SegmentationPage() {
                 pointerEvents: "none" }}>
                 <div style={{ textAlign: "center" }}>
                   <div className="num" style={{ fontWeight: 800, fontSize: 20 }}>{total}</div>
-                  <div className="muted" style={{ fontSize: 12 }}>pelanggan</div>
+                  <div className="muted" style={{ fontSize: 12 }}>customers</div>
                 </div>
               </div>
             </div>
@@ -139,16 +143,16 @@ export default function SegmentationPage() {
         <div className="card mt">
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
             <h3 style={{ fontWeight: 800 }}>
-              Segmen: {members.segment.name} ({members.customers.length} pelanggan)
+              Segment: {members.segment.name} ({members.customers.length} customers)
             </h3>
-            <button className="btn ghost small" onClick={() => setSelected(null)} aria-label="Tutup daftar">
+            <button className="btn ghost small" onClick={() => setSelected(null)} aria-label="Close list">
               <X size={15} aria-hidden="true" />
             </button>
           </div>
           <table>
             <thead>
               <tr><th>Pelanggan</th><th>Email</th>
-                <th className="right">Order</th><th className="right">Total belanja</th></tr>
+                <th className="right">Order</th><th className="right">Total spend</th></tr>
             </thead>
             <tbody>
               {members.customers.map((c: any) => (

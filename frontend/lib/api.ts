@@ -14,7 +14,7 @@ export async function apiUpload<T = any>(path: string, form: FormData): Promise<
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok || body.success === false) {
-    const msg = body?.detail?.error?.message || body?.error?.message || body?.detail || "Upload gagal";
+    const msg = body?.detail?.error?.message || body?.error?.message || body?.detail || "Upload failed";
     throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
   }
   return body.data as T;
@@ -38,10 +38,10 @@ export async function api<T = any>(path: string, init?: RequestInit): Promise<T>
     if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
       window.location.href = "/login";
     }
-    throw new Error("Sesi berakhir — silakan login ulang");
+    throw new Error("Session expired — please sign in again");
   }
   if (!res.ok || body.success === false) {
-    const msg = body?.detail?.error?.message || body?.error?.message || body?.detail || "Request gagal";
+    const msg = body?.detail?.error?.message || body?.error?.message || body?.detail || "Request failed";
     throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
   }
   return body.data as T;

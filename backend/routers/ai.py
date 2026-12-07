@@ -39,7 +39,7 @@ def _save_insights(payload: dict, owner: int):
                 cur.execute("INSERT INTO insight_runs (payload, owner_id) VALUES (%s, %s)",
                             (json.dumps(payload, default=str), owner))
     except Exception as e:
-        print(f"[insights] gagal simpan ke DB: {e}")
+        print(f"[insights] failed to save to DB: {e}")
 
 
 def _load_insights(owner: int) -> dict | None:
@@ -55,18 +55,18 @@ def _load_insights(owner: int) -> dict | None:
                     data["generated_at"] = str(row["created_at"])
                     return data
     except Exception as e:
-        print(f"[insights] gagal baca dari DB: {e}")
+        print(f"[insights] failed to read from DB: {e}")
     return None
 
-# Rekomendasi bawaan per jenis gap bila AI gagal diparse
+# Default recommendation per gap type when AI output cannot be parsed
 DEFAULT_RECS = {
-    "dead_stock": "Buat promo bundling dengan produk terlaris atau diskon untuk produk tersebut.",
-    "best_seller_low_stock": "Restock sekarang dan tahan promo sampai stok aman.",
-    "inactive_customers": "Kirim kampanye win-back khusus segmen tidak aktif.",
-    "low_repeat_purchase": "Jalankan program loyalitas dan pesan terima kasih setelah order pertama.",
-    "revenue_decline": "Cari produk atau segmen penyebab penurunan, lalu usulkan kampanye.",
-    "high_cancellations": "Periksa stok, harga, dan proses pembayaran.",
-    "revenue_concentration": "Dorong produk lain dan tambah pelanggan baru.",
+    "dead_stock": "Create a bundle promo with best sellers or a discount for the product.",
+    "best_seller_low_stock": "Restock now and hold promotions until stock is safe.",
+    "inactive_customers": "Send a win-back campaign targeted at the inactive segment.",
+    "low_repeat_purchase": "Run a loyalty program and a thank-you message after the first order.",
+    "revenue_decline": "Find the product or segment causing the decline, then propose a campaign.",
+    "high_cancellations": "Check stock, pricing, and the payment process.",
+    "revenue_concentration": "Promote other products and acquire new customers.",
 }
 
 AI_TIMEOUT = 30  # detik per panggilan AI
@@ -106,8 +106,8 @@ def _extract_json_obj(text: str) -> dict | None:
 
 
 def _parse_ai_json(text: str, gap_type: str) -> tuple[str, str]:
-    """Parse jawaban AI dengan toleran. Bila JSON tidak ketemu sama sekali,
-    seluruh teks jadi penjelasan + rekomendasi bawaan per jenis gap."""
+    """Parse AI answers tolerantly. If no JSON is found at all,
+    the whole text becomes the explanation + a default recommendation per gap type."""
     cleaned = text.strip()
     data = _extract_json_obj(cleaned)
     if data:
@@ -128,14 +128,14 @@ def _parse_ai_json(text: str, gap_type: str) -> tuple[str, str]:
             no_json = re.sub(r"[{}\"]", "", cleaned).strip()
             penjelasan = no_json or cleaned
         if not rekomendasi:
-            rekomendasi = DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas.")
+            rekomendasi = DEFAULT_RECS.get(gap_type, "Follow up on the explanation above.")
         return penjelasan, rekomendasi
-    # buang sisa artefak JSON (termasuk yang tidak seimbang/terpotong)
+    # strip leftover JSON artifacts (including unbalanced/truncated ones)
     cleaned = re.sub(r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}?", "", cleaned)
     cleaned = re.sub(r'"(?:penjelasan|rekomendasi)\s*":\s*', "", cleaned)
     cleaned = cleaned.replace("```json", "").replace("```", "").strip(" :,\n")
-    return (cleaned or "AI menjawab dalam format tak terduga — lihat data pendukung gap.",
-            DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas."))
+    return (cleaned or "AI replied in an unexpected format — see the gap's supporting data.",
+            DEFAULT_RECS.get(gap_type, "Follow up on the explanation above."))
 
 
 def _local_answer(prompt: str, gap_type: str) -> str:
@@ -145,7 +145,7 @@ def _local_answer(prompt: str, gap_type: str) -> str:
     data = " ".join(keep[-4:])
     return json.dumps({
         "penjelasan": f"[mode lokal — AI_API_KEY belum diisi] Ringkasan data nyata: {data}",
-        "rekomendasi": DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas."),
+        "rekomendasi": DEFAULT_RECS.get(gap_type, "Follow up on the explanation above."),
     }, ensure_ascii=False)
 
 
@@ -165,9 +165,9 @@ async def call_ai(prompt: str, gap_type: str = "") -> tuple[str, str]:
                 text = resp.json()["choices"][0]["message"]["content"]
                 return _parse_ai_json(text, gap_type)
         except Exception:
-            # fallback per gap bila AI gagal/timeout
-            penjelasan = "AI sedang tidak tersedia — lihat data pendukung gap."
-            return penjelasan, DEFAULT_RECS.get(gap_type, "Tindak lanjuti data di atas.")
+            # fallback per gap bila AI failed/timed out
+            penjelasan = "AI is currently unavailable — see the gap's supporting data."
+            return penjelasan, DEFAULT_RECS.get(gap_type, "Follow up on the data above.")
     text = _local_answer(prompt, gap_type)
     return _parse_ai_json(text, gap_type)
 
@@ -178,7 +178,7 @@ async def call_ai(prompt: str, gap_type: str = "") -> tuple[str, str]:
 async def analyze_insights(days: int = THRESHOLDS["days"],
                            user: dict = Depends(get_current_user)):
     """Backend menjalankan aturan gap dari data nyata (SQL), lalu semua gap
-    dijelaskan AI secara paralel. AI tidak menghitung angka."""
+    explained by AI in parallel. AI never computes numbers."""
     ai_rate_limit(user["id"])
     t = THRESHOLDS
 
@@ -208,7 +208,7 @@ async def analyze_insights(days: int = THRESHOLDS["days"],
                                 "product_name": d["product_name"],
                                 "sold": int(d["sold"]), "stock": d["stock"]}})
 
-    # 3. Pelanggan tidak aktif > 90 hari (pernah order)
+    # 3. Inactive customers > 90 days (previously ordered)
     if m["inactive_customers"] > 0:
         gaps.append({
             "id": "inactive_customers", "type": "inactive_customers",
@@ -248,12 +248,12 @@ async def analyze_insights(days: int = THRESHOLDS["days"],
     # Panggilan AI paralel untuk semua gap
     async def explain(g: dict) -> None:
         prompt = (
-            "Kamu asisten marketing toko online skincare.\n"
-            "Gunakan HANYA data di bawah. Jangan mengarang angka.\n"
+            "You are a marketing assistant for an online skincare store.\n"
+            "Use ONLY the data below. Never invent numbers.\n"
             f"GAP: {g['type']} (prioritas {g['priority']})\n"
             f"DATA: {json.dumps(g['supporting_data'], default=str)}\n"
-            'Balas HANYA JSON: {"penjelasan": "1-2 kalimat", '
-            '"rekomendasi": "1 tindakan konkret"}')
+            'Reply ONLY JSON: {"penjelasan": "1-2 sentences", '
+            '"rekomendasi": "1 concrete action"}')
         g["ai_explanation"], g["ai_recommendation"] = await call_ai(prompt, g["type"])
 
     if gaps:
@@ -351,13 +351,13 @@ async def marketing_generate(body: GenerateIn,
             context["trend"] = {"best_seller_30d": best["name"] if best else None}
 
     prompt = (
-        "Kamu asisten marketing toko online skincare.\n"
+        "You are a marketing assistant for an online skincare store.\n"
         "Gunakan HANYA data di bawah. Jangan mengarang harga atau stok.\n"
         f"PRODUK: {json.dumps(context.get('product'), default=str)}\n"
         f"SEGMEN: {json.dumps(context.get('segment'), default=str)}\n"
         f"TREN: {json.dumps(context['trend'], default=str)}\n"
         f"PERMINTAAN: {body.goal}, tone {body.tone}, channel {body.channel}\n"
-        "Jangan menawarkan diskon atau angka yang tidak ada di PERMINTAAN atau data.\n"
+        "Never offer discounts or numbers that are not present in REQUEST or the data.\n"
         'Balas HANYA JSON: {"konten": "teks kampanye siap kirim"}')
 
     if AI_API_KEY and AI_BASE_URL:
@@ -379,10 +379,10 @@ async def marketing_generate(body: GenerateIn,
                 except json.JSONDecodeError:
                     konten = text
         except Exception:
-            konten = "[AI tidak tersedia] Susun ulang kampanye dari data konteks: " + \
+            konten = "[AI unavailable] Rebuild the campaign from context data: " + \
                 json.dumps(context, default=str)
     else:
-        konten = ("[mode lokal — AI_API_KEY belum diisi] Ringkasan berdasarkan data nyata:\n"
+        konten = ("[local mode — AI_API_KEY not set] Summary based on real data:\n"
                   f"PRODUK: {json.dumps(context.get('product'), default=str)}\n"
                   f"SEGMEN: {json.dumps(context.get('segment'), default=str)}\n"
                   f"TREN: {json.dumps(context['trend'], default=str)}\n"
@@ -401,7 +401,7 @@ async def marketing_generate(body: GenerateIn,
         except ValueError:
             continue
         if known and not any(abs(val - k) < 1 for k in known):
-            warnings.append(f"Angka Rp {rp} tidak cocok dengan data konteks — periksa ulang.")
+            warnings.append(f"Amount Rp {rp} does not match context data — please verify.")
 
     return ok({"generated_text": konten, "context_used": context, "warnings": warnings})
 

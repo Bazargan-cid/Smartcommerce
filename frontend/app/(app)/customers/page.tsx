@@ -34,26 +34,26 @@ export default function CustomersPage() {
     try {
       const body = await apiUpload<any>("/customers/import", fd);
       setImportResult(body);
-      toast.success(`${body.imported} pelanggan diimpor`);
+      toast.success(`${body.imported} customers imported`);
       load();
-    } catch { toast.error("Impor gagal — periksa koneksi backend"); }
+    } catch { toast.error("Import failed — check the backend connection"); }
   };
 
   return (
     <>
       <div className="topbar">
         <div>
-          <h1>Pelanggan</h1>
-          <div className="sub">CRUD, segmen, total belanja, dan impor CSV (tarik &amp; lepas).</div>
+          <h1>Customer</h1>
+          <div className="sub">CRUD, segments, total spend, and CSV import (drag &amp; drop).</div>
         </div>
       </div>
 
       <div className="pillrow mb">
-        <input placeholder="Cari nama atau email…" value={q} onChange={(e) => setQ(e.target.value)}
-          style={{ minWidth: 240 }} aria-label="Cari pelanggan" />
+        <input placeholder="Search name or email…" value={q} onChange={(e) => setQ(e.target.value)}
+          style={{ minWidth: 240 }} aria-label="Search customers" />
         <button className="btn grad" onClick={() =>
           setEditing({ name: "", email: "", phone: "", address: "", channel: "manual" })}>
-          <Plus size={15} /> Pelanggan
+          <Plus size={15} /> Customer
         </button>
       </div>
 
@@ -81,9 +81,9 @@ export default function CustomersPage() {
       >
         <Upload size={20} style={{ color: "var(--grad-1)", marginBottom: 6 }} aria-hidden="true" />
         <div style={{ fontWeight: 700 }}>
-          Tarik file CSV pelanggan ke sini, atau klik untuk memilih
+          Drop a customer CSV here, or click to browse
         </div>
-        <div className="muted" style={{ fontSize: 12 }}>kolom: name, email, phone, address, channel</div>
+        <div className="muted" style={{ fontSize: 12 }}>columns: name, email, phone, address, channel</div>
         <input ref={fileRef} type="file" accept=".csv" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) doImport(f); e.target.value = ""; }} />
       </div>
@@ -91,15 +91,15 @@ export default function CustomersPage() {
       {importResult && (
         <div className="card mb" style={{ padding: 14 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <b>Hasil impor: {importResult.imported} berhasil, {importResult.failed} gagal</b>
-            <button className="btn ghost small" aria-label="Tutup ringkasan impor"
+            <b>Import result: {importResult.imported} succeeded, {importResult.failed} failed</b>
+            <button className="btn ghost small" aria-label="Close import summary"
               onClick={() => setImportResult(null)}>
               <X size={15} aria-hidden="true" />
             </button>
           </div>
           {(importResult.errors || []).slice(0, 5).map((er: any, i: number) => (
             <div key={i} className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>
-              Baris {er.row}: {er.message}
+              Row {er.row}: {er.message}
             </div>
           ))}
         </div>
@@ -111,7 +111,7 @@ export default function CustomersPage() {
         ) : (
           <table>
             <thead>
-              <tr><th>Pelanggan</th><th>Segmen</th><th>Channel</th>
+              <tr><th>Customer</th><th>Segmen</th><th>Channel</th>
                 <th className="right">Order</th><th className="right">Belanja</th><th>Aksi</th></tr>
             </thead>
             <tbody>
@@ -151,9 +151,9 @@ export default function CustomersPage() {
                       <button className="btn small" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
                         <Pencil size={13} aria-hidden="true" />
                       </button>{" "}
-                      <button className="btn small danger" aria-label={`Hapus ${c.name}`}
+                      <button className="btn small danger" aria-label={`Delete ${c.name}`}
                         onClick={async () => {
-                          if (!confirm(`Hapus pelanggan ${c.name}?`)) return;
+                          if (!confirm(`Delete customer ${c.name}?`)) return;
                           try { await api(`/customers/${c.id}`, { method: "DELETE" }); load(); }
                           catch (e: any) { toast.error(e.message); }
                         }}>
@@ -166,15 +166,15 @@ export default function CustomersPage() {
               {rows.length === 0 && (
                 <tr><td colSpan={6} style={{ textAlign: "center", padding: 44 }}>
                   <div style={{ fontWeight: 800, marginBottom: 6 }}>
-                    {q ? "Tidak ada hasil untuk pencarian ini" : "Belum ada pelanggan"}
+                    {q ? "No results for this search" : "No customers yet"}
                   </div>
                   <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
-                    {q ? "coba kata kunci lain" : "pelanggan dibutuhkan agar AI bisa membuat segmen & target kampanye"}
+                    {q ? "try another keyword" : "customers are needed so AI can build segments & campaign targets"}
                   </div>
                   {!q && (
                     <button className="btn grad small" onClick={() =>
                       setEditing({ name: "", email: "", phone: "", address: "", channel: "manual" })}>
-                      + Tambah pelanggan pertama
+                      + Add your first customer
                     </button>
                   )}
                 </td></tr>
@@ -184,7 +184,7 @@ export default function CustomersPage() {
         )}
       </div>
 
-      {detail !== null && <ProfileDrawer id={detail} onClose={() => setDetail(null)} />}
+      {detail !== null && <ProfileeeDrawer id={detail} onClose={() => setDetail(null)} />}
     </>
   );
 }
@@ -201,7 +201,7 @@ function CustomerForm({ initial, onCancel, onSaved }: any) {
       const body = JSON.stringify(f);
       if (isNew) await api("/customers", { method: "POST", body });
       else await api(`/customers/${f.id}`, { method: "PATCH", body });
-      toast.success(isNew ? "Pelanggan ditambahkan" : "Pelanggan diperbarui");
+      toast.success(isNew ? "Customer added" : "Customer updated");
       onSaved();
     } catch (e: any) { setErr(e.message); }
   };
@@ -209,25 +209,25 @@ function CustomerForm({ initial, onCancel, onSaved }: any) {
   return (
     <div className="card">
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
-        <h3 style={{ fontWeight: 800 }}>{isNew ? "Pelanggan baru" : `Edit: ${initial.name}`}</h3>
-        <button className="btn ghost small" onClick={onCancel} aria-label="Tutup form">
+        <h3 style={{ fontWeight: 800 }}>{isNew ? "New customer" : `Edit: ${initial.name}`}</h3>
+        <button className="btn ghost small" onClick={onCancel} aria-label="Close form">
           <X size={16} aria-hidden="true" />
         </button>
       </div>
       {err && <div className="card" style={{ background: "var(--danger-soft)",
         color: "var(--danger)", padding: 12, marginBottom: 12 }}>{err}</div>}
       <form onSubmit={submit} style={{ display: "grid", gap: 12, maxWidth: 440 }}>
-        <label className="field">Nama
+        <label className="field">Name
           <input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </label>
         <label className="field">Email
           <input type="email" required spellCheck={false} value={f.email}
             onChange={(e) => setF({ ...f, email: e.target.value })} />
         </label>
-        <label className="field">Telepon
+        <label className="field">Phone
           <input type="tel" value={f.phone || ""} onChange={(e) => setF({ ...f, phone: e.target.value })} />
         </label>
-        <label className="field">Alamat
+        <label className="field">Address
           <input value={f.address || ""} onChange={(e) => setF({ ...f, address: e.target.value })} />
         </label>
         <label className="field">Channel
@@ -236,21 +236,21 @@ function CustomerForm({ initial, onCancel, onSaved }: any) {
           </select>
         </label>
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn grad">Simpan</button>
-          <button type="button" className="btn" onClick={onCancel}>Batal</button>
+          <button className="btn grad">Save</button>
+          <button type="button" className="btn" onClick={onCancel}>Cancel</button>
         </div>
       </form>
     </div>
   );
 }
 
-function ProfileDrawer({ id, onClose }: any) {
+function ProfileeeDrawer({ id, onClose }: any) {
   const [c, setC] = useState<any>(null);
   const [orders, setOrders] = useState<any[] | null>(null);
 
   useEffect(() => {
-    api(`/customers/${id}`).then(setC).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
-    api(`/customers/${id}/orders`).then(setOrders).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api(`/customers/${id}`).then(setC).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
+    api(`/customers/${id}/orders`).then(setOrders).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
   }, [id]);
 
   const totalSpent = (orders || [])
@@ -263,8 +263,8 @@ function ProfileDrawer({ id, onClose }: any) {
       <div className="slidepanel open">
         <div className="head">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <b style={{ fontSize: 16 }}>Profil Pelanggan</b>
-            <button onClick={onClose} aria-label="Tutup profil"
+            <b style={{ fontSize: 16 }}>Customer Profileee</b>
+            <button onClick={onClose} aria-label="Close profile"
               style={{ background: "none", border: "none", color: "#fff", cursor: "pointer" }}>
               <X size={20} aria-hidden="true" />
             </button>
@@ -299,11 +299,11 @@ function ProfileDrawer({ id, onClose }: any) {
 
               <div className="grid cols-2" style={{ gap: 10 }}>
                 <div className="card" style={{ padding: 14 }}>
-                  <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>TOTAL BELANJA</div>
+                  <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>TOTAL SPEND</div>
                   <div className="num" style={{ fontWeight: 800, fontSize: 18 }}>{rupiah(totalSpent)}</div>
                 </div>
                 <div className="card" style={{ padding: 14 }}>
-                  <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>TOTAL ORDER</div>
+                  <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>TOTAL ORDERSSSS</div>
                   <div className="num" style={{ fontWeight: 800, fontSize: 18 }}>{orders.length}</div>
                 </div>
               </div>
@@ -312,7 +312,7 @@ function ProfileDrawer({ id, onClose }: any) {
                 {c.phone || "—"} · {c.address || "—"}
               </div>
 
-              <b style={{ fontSize: 14 }}>Linimasa riwayat order</b>
+              <b style={{ fontSize: 14 }}>Order history timeline</b>
               <div style={{ display: "grid", gap: 0 }}>
                 {orders.map((o) => (
                   <div key={o.id} style={{ display: "flex", gap: 12, padding: "10px 0",
@@ -336,7 +336,7 @@ function ProfileDrawer({ id, onClose }: any) {
                 ))}
                 {orders.length === 0 && (
                   <div className="muted" style={{ padding: 14, textAlign: "center" }}>
-                    Belum pernah order.
+                    No orders yet.
                   </div>
                 )}
               </div>

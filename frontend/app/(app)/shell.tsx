@@ -12,11 +12,11 @@ import { getToken, clearToken } from "@/lib/auth";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/customers", label: "Pelanggan", icon: Users },
-  { href: "/products", label: "Produk", icon: Package },
-  { href: "/orders", label: "Order", icon: ShoppingCart },
-  { href: "/segmentation", label: "Segmentasi", icon: PieChart },
-  { href: "/insights", label: "Analisis AI", icon: Sparkles, badge: true },
+  { href: "/customers", label: "Customers", icon: Users },
+  { href: "/products", label: "Products", icon: Package },
+  { href: "/orders", label: "Orders", icon: ShoppingCart },
+  { href: "/segmentation", label: "Segments", icon: PieChart },
+  { href: "/insights", label: "AI Analysis", icon: Sparkles, badge: true },
 ];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
@@ -71,7 +71,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         style={{ position: "absolute", left: -9999, top: 0, zIndex: 100,
                  background: "#fff", padding: "10px 16px", borderRadius: 8, fontWeight: 700 }}
       >
-        Langsung ke konten
+        Skip to content
       </a>
       <div className="shell">
         <aside className={`sidebar ${open ? "open" : ""}`}>
@@ -79,7 +79,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <div className="mark"><Sparkles size={19} aria-hidden="true" /></div>
             <div><b>SmartCommerce AI</b><span>online market solution</span></div>
           </div>
-          <nav className="nav" aria-label="Navigasi utama" onClick={() => setOpen(false)}>
+          <nav className="nav" aria-label="Main navigation" onClick={() => setOpen(false)}>
             {NAV.map((n) => {
               const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
               return (
@@ -87,7 +87,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                   <n.icon size={17} aria-hidden="true" />
                   {n.label}
                   {n.badge && gapCount ? (
-                    <span className="badge-count num" aria-label={`${gapCount} gap terdeteksi`}>
+                    <span className="badge-count num" aria-label={`${gapCount} gaps detected`}>
                       {gapCount}
                     </span>
                   ) : null}
@@ -114,8 +114,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 </div>
                 <button
                   onClick={logout}
-                  aria-label="Keluar"
-                  title="Keluar"
+                  aria-label="Sign out"
+                  title="Sign out"
                   style={{
                     marginLeft: "auto", background: "rgba(255,255,255,.1)", border: "none",
                     color: "#c7d2fe", cursor: "pointer", borderRadius: 9, padding: 7,
@@ -133,7 +133,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <button
             className="btn ghost menu-btn"
             onClick={() => setOpen(true)}
-            aria-label="Buka menu navigasi"
+            aria-label="Open navigation menu"
           >
             <Menu size={18} aria-hidden="true" />
           </button>

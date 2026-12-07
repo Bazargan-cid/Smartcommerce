@@ -1,7 +1,7 @@
 """M3 — Order & analytics.
 
 Invariant (PRD §7):
-1. Total dihitung backend dari harga di products — harga frontend tidak dipercaya.
+1. Order totals are computed by the backend from prices in products — frontend prices are never trusted.
 2. Stok dicek sebelum order disimpan, dikurangi setelahnya (order baru).
 3. Order + item disimpan dalam satu transaksi.
 4. Hanya order completed yang dihitung sebagai revenue.
@@ -53,14 +53,14 @@ class StatusIn(BaseModel):
 def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     if body.channel not in VALID_CHANNELS:
         raise HTTPException(400, detail=fail(
-            "VALIDATION_ERROR", f"Channel '{body.channel}' tidak sah "
-            f"(harus salah satu: {', '.join(VALID_CHANNELS)})"))
+            "VALIDATION_ERROR", f"Channel '{body.channel}' is invalid "
+            f"(must be one of: {', '.join(VALID_CHANNELS)})"))
     # gabungkan product_id yang sama dua kali sebelum insert (hindari tabrak UNIQUE)
     merged: dict[int, int] = {}
     for it in body.items:
         if it.quantity < 1:
             raise HTTPException(400, detail=fail(
-                "VALIDATION_ERROR", f"Jumlah tidak valid untuk produk {it.product_id}"))
+                "VALIDATION_ERROR", f"Invalid quantity for product {it.product_id}"))
         merged[it.product_id] = merged.get(it.product_id, 0) + it.quantity
 
     with db() as conn:
@@ -68,11 +68,11 @@ def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
             cur.execute("SELECT id FROM customers WHERE id=%s AND owner_id=%s",
                     (body.customer_id, user["id"]))
             if not cur.fetchone():
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Pelanggan tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Customer not found"))
             if not merged:
-                raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Order harus punya item"))
+                raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Order must contain at least one item"))
 
-            # cek stok + ambil harga dari database (frontend tidak dipercaya)
+            # check stock + read prices from the database (frontend is never trusted)
             total = 0
             checked = []
             for pid, qty in merged.items():
@@ -82,10 +82,10 @@ def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
                 p = cur.fetchone()
                 if not p:
                     raise HTTPException(404, detail=fail(
-                        "NOT_FOUND", f"Produk {pid} tidak ditemukan"))
+                        "NOT_FOUND", f"Product {pid} not found"))
                 if not p["is_active"] or p["stock"] < qty:
                     raise HTTPException(400, detail=fail(
-                        "INSUFFICIENT_STOCK", f"Stok {p['name']} tersisa {p['stock']}"))
+                        "INSUFFICIENT_STOCK", f"Insufficient stock for {p['name']}: {p['stock']}"))
                 checked.append({"product": p, "qty": qty})
                 total += p["price"] * qty
 
@@ -148,18 +148,18 @@ def update_status(order_id: int, body: StatusIn,
                   user: dict = Depends(get_current_user)):
     new_status = body.status
     if new_status not in VALID_STATUSES:
-        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Status tidak dikenal"))
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Unknown status"))
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT status FROM orders WHERE id=%s AND owner_id=%s "
                     "FOR UPDATE", (order_id, user["id"]))
             o = cur.fetchone()
             if not o:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Order tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Order not found"))
             if new_status not in VALID_TRANSITIONS[o["status"]]:
                 raise HTTPException(400, detail=fail(
                     "INVALID_TRANSITION",
-                    f"Tidak bisa pindah dari {o['status']} ke {new_status}"))
+                    f"Cannot transition from {o['status']} ke {new_status}"))
             cur.execute("UPDATE orders SET status=%s WHERE id=%s AND owner_id=%s",
                             (new_status, order_id, user["id"]))
             # cancelled = kembalikan stok lewat tabel products (M2)
@@ -180,7 +180,7 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
     - status default completed; created_at opsional (default sekarang).
     - Harga selalu dari tabel products, bukan dari CSV.
     - Stok TIDAK dikurangi untuk order historis (adjust_stock=false default).
-    - Tiap order satu transaksi; error per baris dilaporkan tanpa menggagalkan lainnya.
+    - Each order is its own transaction; per-row errors are reported without failing the rest.
     - Setelah selesai, segmen pelanggan dihitung ulang.
     """
     raw = (await file.read()).decode("utf-8-sig")
@@ -208,9 +208,9 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
                 status = (head.get("status") or "completed").strip().lower()
                 created = (head.get("created_at") or "").strip() or None
                 if channel not in VALID_CHANNELS:
-                    raise ValueError(f"channel '{channel}' tidak sah (baris {line})")
+                    raise ValueError(f"channel '{channel}' is invalid (baris {line})")
                 if status not in VALID_STATUSES:
-                    raise ValueError(f"status '{status}' tidak sah (baris {line})")
+                    raise ValueError(f"status '{status}' is invalid (baris {line})")
 
                 # gabungkan product_id yang sama dalam satu order_ref
                 merged: dict[int, int] = {}
@@ -218,7 +218,7 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
                     pid = int(r["product_id"])
                     qty = int(r["quantity"])
                     if qty < 1:
-                        raise ValueError(f"quantity tidak valid (baris {line})")
+                        raise ValueError(f"invalid quantity (baris {line})")
                     merged[pid] = merged.get(pid, 0) + qty
 
                 conn.begin()
@@ -226,7 +226,7 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
                     cur.execute("SELECT id FROM customers WHERE id=%s AND owner_id=%s",
                                 (cust, user["id"]))
                     if not cur.fetchone():
-                        raise ValueError(f"customer_id {cust} tidak ada (baris {line})")
+                        raise ValueError(f"customer_id {cust} does not exist (baris {line})")
                     total = 0
                     items = []
                     for pid, qty in merged.items():
@@ -234,7 +234,7 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
                                     "WHERE id=%s AND owner_id=%s", (pid, user["id"]))
                         p = cur.fetchone()
                         if not p:
-                            raise ValueError(f"product_id {pid} tidak ada (baris {line})")
+                            raise ValueError(f"product_id {pid} does not exist (baris {line})")
                         total += p["price"] * qty
                         items.append((pid, qty, p["price"], p["name"], p["stock"]))
                     cur.execute(
@@ -245,7 +245,7 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
                     for pid, qty, price, name, stock in items:
                         if adjust_stock and stock < qty:
                             raise ValueError(
-                                f"stok {name} tersisa {stock} (baris {line})")
+                                f"insufficient stock: {name} has {stock} left (baris {line})")
                         cur.execute(
                             "INSERT INTO order_items (order_id, product_id, quantity, "
                             "unit_price) VALUES (%s,%s,%s,%s)", (oid, pid, qty, price))
@@ -261,7 +261,7 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
                 errors.append({"row": line, "message": str(e)})
             except pymysql.MySQLError:
                 conn.rollback()
-                errors.append({"row": line, "message": "gagal simpan ke database"})
+                errors.append({"row": line, "message": "failed to save to database"})
         # hitung ulang segmen setelah impor
         with conn.cursor() as cur:
             assigned = recalc_segments(cur, user["id"])
@@ -280,9 +280,9 @@ def analytics_summary(days: str = "30", channel: str = "",
     revenue_previous = periode sebelumnya dengan panjang sama."""
     if days not in ("7", "30", "90", "all"):
         raise HTTPException(400, detail=fail(
-            "VALIDATION_ERROR", "days harus 7, 30, 90, atau all"))
+            "VALIDATION_ERROR", "days must be 7, 30, 90, or all"))
     if channel and channel not in VALID_CHANNELS:
-        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "channel tidak sah"))
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "invalid channel"))
     with db() as conn:
         with conn.cursor() as cur:
             data = analytics_summary_data(cur, days, channel or None, user["id"])
@@ -303,7 +303,7 @@ def analytics_revenue_trend(days: int = 30, channel: str = "",
                                user: dict = Depends(get_current_user)):
     """Revenue harian; tanggal kosong diisi 0."""
     if channel and channel not in VALID_CHANNELS:
-        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "channel tidak sah"))
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "invalid channel"))
     with db() as conn:
         with conn.cursor() as cur:
             rows = revenue_trend_data(cur, days, channel or None, user["id"])

@@ -31,14 +31,14 @@ class CustomerIn(BaseModel):
 
 def _validate(body: CustomerIn):
     if body.email is not None and not EMAIL_RE.match(body.email):
-        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Format email tidak valid"))
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Invalid email format"))
     if body.name is not None and not body.name.strip():
-        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Nama tidak boleh kosong"))
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Name cannot be empty"))
 
 
 def _dup(e: pymysql.err.IntegrityError):
     return HTTPException(409, detail=fail(
-        "DUPLICATE_EMAIL", "Email sudah terdaftar — gunakan email lain"))
+        "DUPLICATE_EMAIL", "Email already registered — gunakan email lain"))
 
 
 @router.get("/customers")
@@ -85,7 +85,7 @@ def get_customer(customer_id: int, user: dict = Depends(get_current_user)):
                         (customer_id, user["id"]))
             c = cur.fetchone()
             if not c:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Pelanggan tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Customer not found"))
             cur.execute(
                 "SELECT s.id, s.name FROM customer_segment_map m "
                 "JOIN customer_segments s ON s.id = m.segment_id WHERE m.customer_id = %s",
@@ -98,7 +98,7 @@ def get_customer(customer_id: int, user: dict = Depends(get_current_user)):
 def create_customer(body: CustomerIn, user: dict = Depends(get_current_user)):
     _validate(body)
     if not body.name or not body.email:
-        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Nama dan email wajib"))
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Name and email are required"))
     try:
         with db() as conn:
             with conn.cursor() as cur:
@@ -118,13 +118,13 @@ def update_customer(customer_id: int, body: CustomerIn,
                     user: dict = Depends(get_current_user)):
     """PATCH sebagian field — hanya field yang dikirim yang diubah.
     Field yang dikirim kosong ("" / None) di-set NULL (bisa mengosongkan
-    phone/address); field yang tidak dikirim sama sekali tidak disentuh."""
+    phone/address); fields that are not sent at all are left untouched."""
     _validate(body)
     dumped = body.model_dump()
     fields = {k: (v if v not in (None, "") else None)
               for k, v in dumped.items() if k in body.model_fields_set}
     if not fields:
-        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Tidak ada field untuk diubah"))
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "No fields to update"))
     sets = ", ".join(f"{k}=%s" for k in fields)
     try:
         with db() as conn:
@@ -136,7 +136,7 @@ def update_customer(customer_id: int, body: CustomerIn,
                                 (customer_id, user["id"]))
                     if not cur.fetchone():
                         raise HTTPException(404, detail=fail(
-                            "NOT_FOUND", "Pelanggan tidak ditemukan"))
+                            "NOT_FOUND", "Customer not found"))
     except pymysql.err.IntegrityError:
         raise _dup(None)
     return ok({"id": customer_id, **fields})
@@ -150,11 +150,11 @@ def delete_customer(customer_id: int, user: dict = Depends(get_current_user)):
                         "AND owner_id=%s", (customer_id, user["id"]))
             if cur.fetchone()["n"] > 0:
                 raise HTTPException(409, detail=fail(
-                    "HAS_ORDERS", "Pelanggan punya riwayat order — tidak bisa dihapus"))
+                    "HAS_ORDERS", "Customer has order history — cannot be deleted"))
             cur.execute("DELETE FROM customers WHERE id=%s AND owner_id=%s",
                         (customer_id, user["id"]))
             if cur.rowcount == 0:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Pelanggan tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Customer not found"))
     return ok({"deleted": customer_id})
 
 
@@ -167,7 +167,7 @@ def customer_orders(customer_id: int, user: dict = Depends(get_current_user)):
                         (customer_id, user["id"]))
             if not cur.fetchone():
                 raise HTTPException(404, detail=fail(
-                    "NOT_FOUND", "Pelanggan tidak ditemukan"))
+                    "NOT_FOUND", "Customer not found"))
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT id, channel, status, total, created_at FROM orders "
@@ -206,7 +206,7 @@ def segment_customers(segment_id: int, user: dict = Depends(get_current_user)):
             cur.execute("SELECT id, name FROM customer_segments WHERE id=%s", (segment_id,))
             seg = cur.fetchone()
             if not seg:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Segmen tidak ditemukan"))
+                raise HTTPException(404, detail=fail("NOT_FOUND", "Segment not found"))
             cur.execute(
                 "SELECT c.id, c.name, c.email, "
                 "COALESCE(o.orders_count, 0) AS orders_count, "
@@ -243,7 +243,7 @@ async def import_customers(file: UploadFile = File(...),
             for i, row in enumerate(reader, 2):
                 name, email = (row.get("name") or "").strip(), (row.get("email") or "").strip()
                 if not name or not EMAIL_RE.match(email):
-                    errors.append({"row": i, "message": "nama atau email tidak valid"})
+                    errors.append({"row": i, "message": "name or email is invalid"})
                     continue
                 try:
                     cur.execute(
