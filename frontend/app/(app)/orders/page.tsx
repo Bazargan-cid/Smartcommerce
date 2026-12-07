@@ -6,7 +6,7 @@ import {
   Plus, Upload, X, ChevronRight, ChevronLeft, Package, ShoppingCart,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api, rupiah, fmtDate, CHANNELS, STATUSES, NEXT_STATUS, API_URL } from "@/lib/api";
+import { api, apiUpload, rupiah, fmtDate, CHANNELS, STATUSES, NEXT_STATUS, API_URL } from "@/lib/api";
 
 const STATUS_COLOR: Record<string, string> = {
   pending: "st-pending", paid: "st-paid", shipped: "st-shipped",
@@ -205,13 +205,10 @@ function CsvImportButton({ onDone }: any) {
         const fd = new FormData();
         fd.append("file", file);
         try {
-          const res = await fetch(`${API_URL}/orders/import`, { method: "POST", body: fd });
-          const body = await res.json();
-          if (body.success) {
-            toast.success(`Impor selesai: ${body.data.imported} order (segmen dihitung ulang)`);
-            onDone();
-          } else toast.error(body.error?.message || "Impor gagal");
-        } catch { toast.error("Impor gagal — periksa koneksi backend"); }
+          const body = await apiUpload<any>("/orders/import", fd);
+          toast.success(`Impor selesai: ${body.imported} order (segmen dihitung ulang)`);
+          onDone();
+        } catch (e: any) { toast.error(e.message || "Impor gagal"); }
         e.target.value = "";
       }} />
     </>

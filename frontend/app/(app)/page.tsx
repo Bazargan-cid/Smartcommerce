@@ -38,7 +38,12 @@ export default function DashboardPage() {
   const [gapCount, setGapCount] = useState(0);
   const [activeStep, setActiveStep] = useState<number | null>(2);
   const [seeding, setSeeding] = useState(false);
+  const [ownerName, setOwnerName] = useState("Owner");
   const [err, setErr] = useState("");
+
+  useEffect(() => {
+    api("/auth/me").then((u: any) => setOwnerName(u?.name || "Owner")).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const q = `days=${days}${channel ? `&channel=${channel}` : ""}`;
@@ -68,7 +73,7 @@ export default function DashboardPage() {
     <>
       <div className="topbar">
         <div>
-          <h1>{greet ? `${greet}, Owner` : "Dashboard"}</h1>
+          <h1>{greet ? `${greet}, ${ownerName}` : "Dashboard"}</h1>
           <div className="sub">
             {summary
               ? `Toko kamu mencatat ${rupiah(summary.revenue)} dari ${summary.orders_count} order selesai${channel ? ` di channel ${channel}` : ""}.`
@@ -109,16 +114,13 @@ export default function DashboardPage() {
             onClick={async () => {
               setSeeding(true);
               try {
-                const res = await fetch(
-                  "https://backend-production-07b8b880.up.railway.app/seed-demo",
-                  { method: "POST" },
-                );
-                const body = await res.json();
-                if (body.success) {
+                const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/\/api\/?$/, "");
+                const res = await fetch(`${base}/seed-demo`, { method: "POST" });
+                if (res.ok) {
                   toast.success("Data contoh dimuat — dashboard diperbarui");
                   window.location.reload();
                 } else {
-                  toast.error(body?.error?.message || "Gagal memuat data contoh");
+                  toast.error("Gagal memuat data contoh");
                 }
               } catch {
                 toast.error("Backend tidak terhubung — coba lagi nanti");

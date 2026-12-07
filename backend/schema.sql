@@ -132,6 +132,19 @@ INSERT INTO customer_segments (name, description) VALUES
   ('baru',         'Belum pernah order');
 
 -- ============================================================
+-- Auth (login) — dibuat IF NOT EXISTS juga saat startup
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  email VARCHAR(150) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role ENUM('owner','staff') NOT NULL DEFAULT 'owner',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================
 -- Hasil analisis AI (M4) — dibuat IF NOT EXISTS juga saat startup
 -- ============================================================
 

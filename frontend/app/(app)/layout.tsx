@@ -17,7 +17,7 @@ export const viewport: Viewport = {
   themeColor: "#312e81",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id" className={jakarta.variable}>
       <body>

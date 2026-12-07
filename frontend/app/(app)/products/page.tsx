@@ -6,7 +6,7 @@ import {
   Plus, Upload, LayoutGrid, List, Pencil, Trash2, X, AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api, rupiah, API_URL } from "@/lib/api";
+import { api, apiUpload, rupiah, API_URL } from "@/lib/api";
 
 const LOW_STOCK = 5;
 
@@ -41,12 +41,9 @@ function ProductsInner() {
     const fd = new FormData();
     fd.append("file", file);
     try {
-      const res = await fetch(`${API_URL}/products/import`, { method: "POST", body: fd });
-      const body = await res.json();
-      if (body.success) {
-        toast.success(`${body.data.imported} produk diimpor`);
-        load();
-      } else toast.error(body.error?.message || "Impor gagal");
+      const body = await apiUpload<any>("/products/import", fd);
+      toast.success(`${body.imported} produk diimpor`);
+      load();
     } catch { toast.error("Impor gagal — periksa koneksi backend"); }
   };
 

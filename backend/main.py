@@ -9,10 +9,11 @@ import threading
 
 import pymysql
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from helpers import db
+from routers import auth as auth_router
 from routers import customers, products, orders, ai
 
 load_dotenv()
@@ -83,7 +84,14 @@ app.add_middleware(
 @app.on_event("startup")
 def startup():
     # init di thread terpisah supaya startup tidak terblokir oleh DB lambat
-    threading.Thread(target=_init_db, daemon=True).start()
+    def _start():
+        _init_db()
+        try:
+            auth_router.ensure_users_table()
+            auth_router.ensure_demo_user()
+        except Exception as e:
+            print(f"[auth] init gagal: {e}")
+    threading.Thread(target=_start, daemon=True).start()
 
 
 @app.get("/")
@@ -148,7 +156,11 @@ def seed_demo():
     return {"success": True, "data": {"imported": imported}}
 
 
-app.include_router(customers.router, prefix="/api")
-app.include_router(products.router, prefix="/api")
-app.include_router(orders.router, prefix="/api")
-app.include_router(ai.router, prefix="/api")
+# router auth: login publik; /me memvalidasi token sendiri
+app.include_router(auth_router.router, prefix="/api")
+# semua router modul diproteksi get_current_user
+_protected = [Depends(auth_router.get_current_user)]
+app.include_router(customers.router, prefix="/api", dependencies=_protected)
+app.include_router(products.router, prefix="/api", dependencies=_protected)
+app.include_router(orders.router, prefix="/api", dependencies=_protected)
+app.include_router(ai.router, prefix="/api", dependencies=_protected)

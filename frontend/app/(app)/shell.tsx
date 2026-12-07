@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Users, Package, ShoppingCart, PieChart,
-  Sparkles, Menu,
+  Sparkles, Menu, LogOut,
 } from "lucide-react";
 import { Toaster } from "sonner";
+import { getToken, clearToken } from "@/lib/auth";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -20,15 +21,48 @@ const NAV = [
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [gapCount, setGapCount] = useState<number | null>(null);
+  const [user, setUser] = useState<{ name: string; role: string } | null>(null);
+  const [ready, setReady] = useState(false);
+
+  // AuthGate: tanpa token -> /login tanpa berkedip konten
+  useEffect(() => {
+    if (!getToken()) {
+      router.replace("/login");
+      return;
+    }
+    setReady(true);
+    // ambil data user untuk nama di sapaan
+    fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"}/auth/me`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((b) => setUser(b?.data))
+      .catch(() => { /* api() akan handle 401 redirect */ });
+  }, [router]);
 
   useEffect(() => {
-    fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"}/insights`)
+    const token = getToken();
+    if (!token) return;
+    fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"}/insights`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
       .then((r) => r.json())
       .then((b) => setGapCount(b?.data?.gaps?.length ?? 0))
       .catch(() => {});  // gap count opsional — diam di shell agar tidak spam toast
   }, [path]);
+
+  const logout = () => {
+    clearToken();
+    router.replace("/login");
+  };
+
+  if (!ready) {
+    // mencegah berkedip konten sebelum auth dipastikan
+    return <div style={{ minHeight: "100vh", background: "#f6f7fb" }} />;
+  }
 
   return (
     <>
@@ -61,6 +95,38 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
+          {user && (
+            <div style={{ marginTop: "auto", padding: "10px 8px 0", borderTop: "1px solid rgba(255,255,255,.12)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 6px" }}>
+                <div style={{
+                  width: 34, height: 34, borderRadius: 99, flexShrink: 0,
+                  background: "linear-gradient(135deg,#b23a24,#9c3120)", color: "#fff",
+                  display: "grid", placeItems: "center", fontWeight: 800, fontSize: 13,
+                }}>
+                  {(user.name || "U")[0].toUpperCase()}
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ color: "#fff", fontWeight: 700, fontSize: 13,
+                    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {user.name}
+                  </div>
+                  <div style={{ color: "#a5b4fc", fontSize: 11 }}>{user.role}</div>
+                </div>
+                <button
+                  onClick={logout}
+                  aria-label="Keluar"
+                  title="Keluar"
+                  style={{
+                    marginLeft: "auto", background: "rgba(255,255,255,.1)", border: "none",
+                    color: "#c7d2fe", cursor: "pointer", borderRadius: 9, padding: 7,
+                    display: "inline-flex",
+                  }}
+                >
+                  <LogOut size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
         </aside>
         <div className={`backdrop ${open ? "show" : ""}`} onClick={() => setOpen(false)} />
         <main className="content" id="konten">

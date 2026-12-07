@@ -5,7 +5,7 @@ import {
   Plus, Upload, X, Crown, RefreshCw, Trash2, Pencil,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api, rupiah, fmtDate, CHANNELS, API_URL } from "@/lib/api";
+import { api, apiUpload, rupiah, fmtDate, CHANNELS, API_URL } from "@/lib/api";
 
 const AVATAR_COLORS = ["#6366f1", "#ec4899", "#14b8a6", "#f59e0b", "#8b5cf6",
   "#ef4444", "#06b6d4", "#84cc16", "#f97316", "#a855f7"];
@@ -32,13 +32,10 @@ export default function CustomersPage() {
     const fd = new FormData();
     fd.append("file", file);
     try {
-      const res = await fetch(`${API_URL}/customers/import`, { method: "POST", body: fd });
-      const body = await res.json();
-      if (body.success) {
-        setImportResult(body.data);
-        toast.success(`${body.data.imported} pelanggan diimpor`);
-        load();
-      } else toast.error(body.error?.message || "Impor gagal");
+      const body = await apiUpload<any>("/customers/import", fd);
+      setImportResult(body);
+      toast.success(`${body.imported} pelanggan diimpor`);
+      load();
     } catch { toast.error("Impor gagal — periksa koneksi backend"); }
   };
 
