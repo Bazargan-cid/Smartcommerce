@@ -65,7 +65,7 @@ def list_customers(q: str = "", page: int = 1, limit: int = 20):
                 "           JOIN customer_segments s ON s.id = m.segment_id "
                 "           GROUP BY m.customer_id) seg ON seg.customer_id = c.id "
                 "WHERE c.name LIKE %s OR c.email LIKE %s "
-                "ORDER BY total_spent DESC LIMIT %s OFFSET %s",
+                "ORDER BY total_spent DESC, c.id DESC LIMIT %s OFFSET %s",
                 (like, like, limit, offset))
             rows = cur.fetchall()
     for r in rows:
@@ -111,9 +111,13 @@ def create_customer(body: CustomerIn):
 
 @router.patch("/customers/{customer_id}")
 def update_customer(customer_id: int, body: CustomerIn):
-    """PATCH sebagian field — hanya field yang dikirim yang diubah."""
+    """PATCH sebagian field — hanya field yang dikirim yang diubah.
+    Field yang dikirim kosong ("" / None) di-set NULL (bisa mengosongkan
+    phone/address); field yang tidak dikirim sama sekali tidak disentuh."""
     _validate(body)
-    fields = {k: v for k, v in body.model_dump().items() if v is not None}
+    dumped = body.model_dump()
+    fields = {k: (v if v not in (None, "") else None)
+              for k, v in dumped.items() if k in body.model_fields_set}
     if not fields:
         raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Tidak ada field untuk diubah"))
     sets = ", ".join(f"{k}=%s" for k in fields)
@@ -151,6 +155,11 @@ def delete_customer(customer_id: int):
 def customer_orders(customer_id: int):
     """Riwayat pembelian — baca orders berdasarkan customer_id (dipakai M4)."""
     with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM customers WHERE id = %s", (customer_id,))
+            if not cur.fetchone():
+                raise HTTPException(404, detail=fail(
+                    "NOT_FOUND", "Pelanggan tidak ditemukan"))
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT id, channel, status, total, created_at FROM orders "
