@@ -1,0 +1,353 @@
+# API Contract — SmartCommerce AI
+
+Kontrak endpoint antar modul. Ditetapkan di Bagian 0: **nama endpoint dan bentuk JSON tetap** untuk semua modul. Perubahan harus diberitahukan ke grup.
+
+Konvensi umum:
+
+- Base URL: `http://localhost:3000/api` (backend tunggal untuk semua modul).
+- Semua response dibungkus standar sukses / error:
+
+```json
+// sukses
+{ "success": true, "data": { } }
+
+// error
+{ "success": false, "error": { "code": "VALIDATION_ERROR", "message": "..." } }
+```
+
+- Timestamp format ISO 8601 (`"2026-12-08T09:30:00Z"`).
+- Uang dalam angka desimal biasa (bukan string), contoh `149000.00`.
+
+---
+
+## Member 1 — Customers
+
+### `GET /customers?q=<search>&page=1&limit=20`
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 1, "name": "Siti Aminah", "email": "siti@example.com",
+      "phone": "081234567890", "channel": "shopee", "created_at": "2026-11-02T10:00:00Z"
+    }
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 50 }
+}
+```
+
+### `GET /customers/{id}`
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 1, "name": "Siti Aminah", "email": "siti@example.com",
+    "phone": "081234567890", "address": "Jl. Melati 10, Bandung", "channel": "shopee",
+    "segments": [{ "id": 2, "name": "aktif" }],
+    "created_at": "2026-11-02T10:00:00Z"
+  }
+}
+```
+
+### `POST /customers` / `PATCH /customers/{id}` / `DELETE /customers/{id}`
+
+Body (create/update): `{ "name", "email", "phone?", "address?", "channel?" }`. Return objek customer sama seperti `GET /customers/{id}`.
+
+### `GET /customers/{id}/orders` — dipakai M4
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 12, "status": "completed", "channel": "shopee", "total": 258000.00,
+      "created_at": "2026-12-01T14:20:00Z",
+      "items": [
+        { "product_id": 3, "product_name": "Serum Vitamin C", "quantity": 1, "unit_price": 149000.00 }
+      ]
+    }
+  ]
+}
+```
+
+### `GET /segments/{id}/customers` — dipakai M4
+
+```json
+{
+  "success": true,
+  "data": {
+    "segment": { "id": 2, "name": "aktif" },
+    "customers": [
+      { "id": 1, "name": "Siti Aminah", "email": "siti@example.com", "orders_count": 6, "total_spent": 1240000.00 }
+    ]
+  }
+}
+```
+
+### `POST /segments/recalculate` — jalankan alur 4 (segmentasi ulang)
+
+Response: `{ "data": { "assigned": { "VIP": 5, "aktif": 20, "tidak_aktif": 15, "baru": 10 } } }`
+
+### `POST /customers/import` — CSV
+
+`multipart/form-data`, field `file`. Response: `{ "data": { "imported": 18, "failed": 2, "errors": [{ "row": 5, "message": "email tidak valid" }] } }`
+
+---
+
+## Member 2 — Products
+
+### `GET /products?q=<search>&category_id=<id>&page=1&limit=20`
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 3, "sku": "SKN-SER-001", "name": "Serum Vitamin C",
+      "category": { "id": 1, "name": "Serum" },
+      "price": 149000.00, "stock": 42, "is_active": true
+    }
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 30 }
+}
+```
+
+### `GET /products/{id}`
+
+Sama seperti item di atas, ditambah `description`, `created_at`.
+
+### `GET /products/{id}/availability` — dipakai M3, M4
+
+```json
+{ "success": true, "data": { "product_id": 3, "available": true, "stock": 42 } }
+```
+
+### `PATCH /products/{id}/stock` — dipakai M3 (kurangi/kembalikan stok)
+
+```json
+// request
+{ "delta": -2 }
+// response — delta negatif = kurangi, positif = tambah
+{ "success": true, "data": { "product_id": 3, "stock": 40 } }
+```
+
+Stok tidak boleh negatif; jika `delta` membuat stok < 0 → `error.code = "INSUFFICIENT_STOCK"`.
+
+### `POST /products` / `PATCH /products/{id}` / `DELETE /products/{id}`
+
+Body (create/update): `{ "sku?", "name", "category_id?", "description?", "price", "stock?", "is_active?" }`
+
+### `POST /products/import` — CSV
+
+Sama pola dengan `/customers/import`.
+
+### Kategori: `GET /categories`, `POST /categories`, `PATCH /categories/{id}`, `DELETE /categories/{id}`
+
+Body: `{ "name", "description?" }`. Response: `{ "id", "name", "description" }`.
+
+---
+
+## Member 3 — Orders & Analytics
+
+### `POST /orders` — dipakai Frontend M3
+
+Total **dihitung backend** dari harga di `products`; harga dari request tidak dipercaya. Stok dicek dulu, dikurangi setelahnya. Order + item **satu transaksi**.
+
+```json
+// request
+{
+  "customer_id": 1,
+  "channel": "shopee",
+  "items": [
+    { "product_id": 3, "quantity": 1 },
+    { "product_id": 7, "quantity": 2 }
+  ]
+}
+// response — status awal selalu pending
+{
+  "success": true,
+  "data": {
+    "id": 101, "customer_id": 1, "channel": "shopee", "status": "pending",
+    "total": 258000.00,
+    "items": [
+      { "product_id": 3, "product_name": "Serum Vitamin C", "quantity": 1, "unit_price": 149000.00 },
+      { "product_id": 7, "product_name": "Sunscreen SPF 50", "quantity": 2, "unit_price": 54500.00 }
+    ],
+    "created_at": "2026-12-08T09:30:00Z"
+  }
+}
+```
+
+### `PATCH /orders/{id}/status`
+
+```json
+// request
+{ "status": "paid" }
+// transisi valid: pending→paid→shipped→completed; pending/paid/shipped→cancelled
+// cancelled = stok dikembalikan lewat PATCH /products/{id}/stock (M2)
+```
+
+### `GET /orders?status=&channel=&customer_id=&page=&limit=`
+
+Item sama seperti response `POST /orders` (array).
+
+### `GET /analytics/summary` — dipakai M4
+
+```json
+{
+  "success": true,
+  "data": {
+    "revenue": 15400000.00,          // hanya order completed
+    "orders_count": 120,
+    "customers_count": 50,
+    "products_count": 30,
+    "period": { "from": "2026-11-08", "to": "2026-12-08" }
+  }
+}
+```
+
+### `GET /analytics/top-products?limit=5&days=30` — dipakai M4
+
+```json
+{
+  "success": true,
+  "data": [
+    { "product_id": 3, "product_name": "Serum Vitamin C", "sold": 58, "revenue": 8642000.00 }
+  ]
+}
+```
+
+### `GET /analytics/metrics` — dipakai M4 (deteksi gap)
+
+```json
+{
+  "success": true,
+  "data": {
+    "revenue_current_30d": 5200000.00,
+    "revenue_previous_30d": 6100000.00,
+    "repeat_purchase_rate": 0.34,          // pelanggan dengan >1 order / total pelanggan
+    "cancelled_rate_30d": 0.08,            // order cancelled / total order 30 hari
+    "avg_order_value": 128000.00,
+    "dead_stock": [                        // ada stok, tidak laku 30 hari
+      { "product_id": 14, "product_name": "Clay Mask", "stock": 25 }
+    ],
+    "best_sellers_low_stock": [
+      { "product_id": 3, "product_name": "Serum Vitamin C", "sold_30d": 58, "stock": 3 }
+    ],
+    "inactive_customers_90d": 15,
+    "top_customer_concentration": 0.28     // pendapatan dari 10% pelanggan teratas
+  }
+}
+```
+
+---
+
+## Member 4 — AI Engine
+
+### `POST /insights/analyze` — alur 0 (analisis gap)
+
+Backend menjalankan aturan gap dari data nyata (SQL), lalu hasilnya dikirim ke AI untuk penjelasan & rekomendasi. AI **tidak menghitung angka**.
+
+```json
+// request (opsional, default 30 hari)
+{ "days": 30 }
+// response
+{
+  "success": true,
+  "data": {
+    "generated_at": "2026-12-08T09:00:00Z",
+    "gaps": [
+      {
+        "id": "dead_stock_14",
+        "type": "dead_stock",
+        "priority": "high",
+        "supporting_data": { "product_id": 14, "product_name": "Clay Mask", "stock": 25 },
+        "ai_explanation": "Clay Mask memiliki 25 unit stok namun tidak terjual dalam 30 hari...",
+        "ai_recommendation": "Buat promo bundling dengan produk terlaris atau diskon 20%..."
+      }
+    ]
+  }
+}
+```
+
+### `GET /insights` — riwayat hasil analisis
+
+Array `gaps` terakhir + `generated_at`.
+
+### `POST /marketing/generate` — alur 3 (RAG)
+
+Backend mengambil data nyata dulu (produk M2, segmen M1, tren M3), menyusun prompt, baru memanggil AI.
+
+```json
+// request
+{
+  "goal": "clearance stok clay mask",
+  "product_id": 14,
+  "segment_id": 3,
+  "tone": "friendly",
+  "channel": "whatsapp"
+}
+// response
+{
+  "success": true,
+  "data": {
+    "generated_text": "Hai! Lagi ada promo spesial buat kamu...",
+    "context_used": {
+      "product": { "name": "Clay Mask", "price": 89000.00, "stock": 25 },
+      "segment": { "name": "tidak_aktif", "customers_count": 15 },
+      "trend": { "best_seller_30d": "Serum Vitamin C" }
+    }
+  }
+}
+```
+
+### `POST /campaigns` — simpan kampanye (setelah admin edit teks)
+
+```json
+// request
+{
+  "name": "Win-back tidak aktif Des",
+  "goal": "aktifkan pelanggan tidak aktif",
+  "segment_id": 3, "product_id": null,
+  "channel": "whatsapp", "tone": "friendly",
+  "insight_note": "15 pelanggan tidak aktif >90 hari (gap: inactive_customers)",
+  "content": "Hai! Kami kangen kamu..."
+}
+// response
+{ "success": true, "data": { "campaign_id": 7 } }
+```
+
+### `GET /campaigns` — riwayat kampanye
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 7, "name": "Win-back tidak aktif Des", "channel": "whatsapp",
+      "segment": "tidak_aktif", "created_at": "2026-12-08T10:00:00Z",
+      "content": "Hai! Kami kangen kamu..."
+    }
+  ]
+}
+```
+
+---
+
+## Tabel kepemilikan (ringkasan)
+
+| Pemilik | Endpoint | Dipakai oleh |
+|---------|----------|--------------|
+| M1 | `GET /customers`, `GET /customers/{id}`, POST/PATCH/DELETE | M3 (order), M4 |
+| M1 | `GET /customers/{id}/orders` | M4 |
+| M1 | `GET /segments/{id}/customers`, `POST /segments/recalculate` | M4 |
+| M2 | `GET /products`, `GET /products/{id}`, `GET /products/{id}/availability` | M3, M4 |
+| M2 | `PATCH /products/{id}/stock` | M3 |
+| M3 | `POST /orders`, `PATCH /orders/{id}/status`, `GET /orders` | Frontend M3 |
+| M3 | `GET /analytics/summary`, `/top-products`, `/metrics` | M4 |
+| M4 | `POST /insights/analyze`, `GET /insights` | Frontend M4 |
+| M4 | `POST /marketing/generate`, `POST /campaigns`, `GET /campaigns` | Frontend M4 |
+
+Catatan: riwayat pembelian pelanggan berasal dari `orders` (M3); endpoint `/customers/{id}/orders` cukup membaca berdasarkan `orders.customer_id`.
