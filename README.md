@@ -40,11 +40,13 @@ Dokumen: [`PRD.md`](./PRD.md) (kebutuhan), [`AGENT.md`](./AGENT.md) (konvensi),
    ```bash
    cd frontend
    npm install
-   cp .env.local.example .env.local
    npm run dev
    ```
 
-   Buka http://localhost:3000.
+   Buka http://localhost:3000. Secara default frontend memanggil `http://localhost:8000/api`
+   — untuk pengembangan lokal tidak perlu file env apa pun.
+   `NEXT_PUBLIC_API_URL` hanya perlu diisi saat deploy (mis. di Vercel, diarahkan ke
+   URL publik backend); semua file `.env*` di-gitignore, jadi tidak di-commit.
 
 ## Impor CSV untuk demo
 
