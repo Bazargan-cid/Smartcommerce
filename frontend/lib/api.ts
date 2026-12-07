@@ -1,5 +1,7 @@
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
 
+export const API_URL = API;
+
 export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     ...init,

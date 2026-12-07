@@ -2,21 +2,28 @@
 
 Invariant (PRD §7):
 1. Total dihitung backend dari harga di products — harga frontend tidak dipercaya.
-2. Stok dicek sebelum order disimpan, dikurangi setelahnya.
+2. Stok dicek sebelum order disimpan, dikurangi setelahnya (order baru).
 3. Order + item disimpan dalam satu transaksi.
 4. Hanya order completed yang dihitung sebagai revenue.
+
+Semua perhitungan metrik memakai backend/metrics.py (satu sumber kebenaran).
 """
 import csv
 import io
-from datetime import datetime, timedelta
+from datetime import datetime
 
+import pymysql
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from pydantic import BaseModel
 
 from helpers import db, ok, fail
+from metrics import (compute_metrics, recalc_segments, analytics_summary_data,
+                     by_channel_data, revenue_trend_data)
 
 router = APIRouter(tags=["orders"])
 
+VALID_CHANNELS = ["shopee", "tokopedia", "lazada", "manual"]
+VALID_STATUSES = ["pending", "paid", "shipped", "completed", "cancelled"]
 VALID_TRANSITIONS = {
     "pending": {"paid", "cancelled"},
     "paid": {"shipped", "cancelled"},
@@ -43,34 +50,42 @@ class StatusIn(BaseModel):
 
 @router.post("/orders")
 def create_order(body: OrderIn):
+    if body.channel not in VALID_CHANNELS:
+        raise HTTPException(400, detail=fail(
+            "VALIDATION_ERROR", f"Channel '{body.channel}' tidak sah "
+            f"(harus salah satu: {', '.join(VALID_CHANNELS)})"))
+    # gabungkan product_id yang sama dua kali sebelum insert (hindari tabrak UNIQUE)
+    merged: dict[int, int] = {}
+    for it in body.items:
+        if it.quantity < 1:
+            raise HTTPException(400, detail=fail(
+                "VALIDATION_ERROR", f"Jumlah tidak valid untuk produk {it.product_id}"))
+        merged[it.product_id] = merged.get(it.product_id, 0) + it.quantity
+
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT id FROM customers WHERE id=%s", (body.customer_id,))
             if not cur.fetchone():
                 raise HTTPException(404, detail=fail("NOT_FOUND", "Pelanggan tidak ditemukan"))
-            if not body.items:
+            if not merged:
                 raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Order harus punya item"))
 
             # cek stok + ambil harga dari database (frontend tidak dipercaya)
             total = 0
             checked = []
-            for it in body.items:
-                if it.quantity < 1:
-                    raise HTTPException(400, detail=fail(
-                        "VALIDATION_ERROR", f"Jumlah tidak valid untuk produk {it.product_id}"))
+            for pid, qty in merged.items():
                 cur.execute(
                     "SELECT id, name, stock, price, is_active FROM products "
-                    "WHERE id=%s FOR UPDATE", (it.product_id,))
+                    "WHERE id=%s FOR UPDATE", (pid,))
                 p = cur.fetchone()
                 if not p:
                     raise HTTPException(404, detail=fail(
-                        "NOT_FOUND", f"Produk {it.product_id} tidak ditemukan"))
-                if not p["is_active"] or p["stock"] < it.quantity:
+                        "NOT_FOUND", f"Produk {pid} tidak ditemukan"))
+                if not p["is_active"] or p["stock"] < qty:
                     raise HTTPException(400, detail=fail(
-                        "INSUFFICIENT_STOCK",
-                        f"Stok {p['name']} tersisa {p['stock']}"))
-                checked.append({"product": p, "qty": it.quantity})
-                total += p["price"] * it.quantity
+                        "INSUFFICIENT_STOCK", f"Stok {p['name']} tersisa {p['stock']}"))
+                checked.append({"product": p, "qty": qty})
+                total += p["price"] * qty
 
             # satu transaksi: order + items + pengurangan stok
             cur.execute(
@@ -126,7 +141,7 @@ def list_orders(status: str = "", channel: str = "", customer_id: int | None = N
 @router.patch("/orders/{order_id}/status")
 def update_status(order_id: int, body: StatusIn):
     new_status = body.status
-    if new_status not in VALID_TRANSITIONS:
+    if new_status not in VALID_STATUSES:
         raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Status tidak dikenal"))
     with db() as conn:
         with conn.cursor() as cur:
@@ -148,58 +163,138 @@ def update_status(order_id: int, body: StatusIn):
 
 
 @router.post("/orders/import")
-async def import_orders(file: UploadFile = File(...)):
-    """Impor CSV laporan marketplace: kolom customer_id,channel,product_id,quantity."""
+async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False):
+    """Impor CSV laporan marketplace (order historis).
+
+    Kolom: order_ref, customer_id, channel, status, created_at, product_id, quantity.
+    - order_ref sama digabung menjadi satu order dengan beberapa item.
+    - status default completed; created_at opsional (default sekarang).
+    - Harga selalu dari tabel products, bukan dari CSV.
+    - Stok TIDAK dikurangi untuk order historis (adjust_stock=false default).
+    - Tiap order satu transaksi; error per baris dilaporkan tanpa menggagalkan lainnya.
+    - Setelah selesai, segmen pelanggan dihitung ulang.
+    """
     raw = (await file.read()).decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(raw))
-    imported, errors = 0, []
+    rows = list(reader)
+
+    # kelompokkan per order_ref
+    grouped: dict[str, list[dict]] = {}
+    order_line: dict[str, dict] = {}
+    for i, row in enumerate(rows, 2):
+        ref = (row.get("order_ref") or "").strip()
+        if not ref:
+            continue
+        grouped.setdefault(ref, []).append(row)
+        order_line.setdefault(ref, {"first_row": i, "row": row})
+
+    imported, total_items, errors = 0, 0, []
     with db() as conn:
-        with conn.cursor() as cur:
-            for i, row in enumerate(reader, 2):
-                try:
-                    cid = int(row["customer_id"])
-                    pid = int(row["product_id"])
-                    qty = int(row["quantity"])
-                    cur.execute("SELECT price, stock FROM products WHERE id=%s", (pid,))
-                    p = cur.fetchone()
-                    if not p or p["stock"] < qty:
-                        errors.append({"row": i, "message": "stok tidak cukup"})
-                        continue
+        for ref, rrows in grouped.items():
+            line = order_line[ref]["first_row"]
+            head = rrows[0]
+            try:
+                cust = int(head.get("customer_id") or 0)
+                channel = (head.get("channel") or "manual").strip().lower()
+                status = (head.get("status") or "completed").strip().lower()
+                created = (head.get("created_at") or "").strip() or None
+                if channel not in VALID_CHANNELS:
+                    raise ValueError(f"channel '{channel}' tidak sah (baris {line})")
+                if status not in VALID_STATUSES:
+                    raise ValueError(f"status '{status}' tidak sah (baris {line})")
+
+                # gabungkan product_id yang sama dalam satu order_ref
+                merged: dict[int, int] = {}
+                for r in rrows:
+                    pid = int(r["product_id"])
+                    qty = int(r["quantity"])
+                    if qty < 1:
+                        raise ValueError(f"quantity tidak valid (baris {line})")
+                    merged[pid] = merged.get(pid, 0) + qty
+
+                conn.begin()
+                with conn.cursor() as cur:
+                    cur.execute("SELECT id FROM customers WHERE id=%s", (cust,))
+                    if not cur.fetchone():
+                        raise ValueError(f"customer_id {cust} tidak ada (baris {line})")
+                    total = 0
+                    items = []
+                    for pid, qty in merged.items():
+                        cur.execute("SELECT id, name, stock, price FROM products WHERE id=%s",
+                                    (pid,))
+                        p = cur.fetchone()
+                        if not p:
+                            raise ValueError(f"product_id {pid} tidak ada (baris {line})")
+                        total += p["price"] * qty
+                        items.append((pid, qty, p["price"], p["name"], p["stock"]))
                     cur.execute(
-                        "INSERT INTO orders (customer_id, channel, status, total) "
-                        "VALUES (%s, %s, 'pending', %s)",
-                        (cid, row.get("channel") or "manual", p["price"] * qty))
+                        "INSERT INTO orders (customer_id, channel, status, total, created_at) "
+                        "VALUES (%s,%s,%s,%s,%s)",
+                        (cust, channel, status, total, created or datetime.now()))
                     oid = cur.lastrowid
-                    cur.execute(
-                        "INSERT INTO order_items (order_id, product_id, quantity, unit_price) "
-                        "VALUES (%s,%s,%s,%s)", (oid, pid, qty, p["price"]))
-                    cur.execute("UPDATE products SET stock = stock - %s WHERE id=%s",
+                    for pid, qty, price, name, stock in items:
+                        if adjust_stock and stock < qty:
+                            raise ValueError(
+                                f"stok {name} tersisa {stock} (baris {line})")
+                        cur.execute(
+                            "INSERT INTO order_items (order_id, product_id, quantity, "
+                            "unit_price) VALUES (%s,%s,%s,%s)", (oid, pid, qty, price))
+                        if adjust_stock:
+                            cur.execute(
+                                "UPDATE products SET stock = stock - %s WHERE id=%s",
                                 (qty, pid))
+                    conn.commit()
                     imported += 1
-                except Exception as e:
-                    errors.append({"row": i, "message": f"baris tidak valid ({e})"})
-    return ok({"imported": imported, "failed": len(errors), "errors": errors[:20]})
+                    total_items += len(items)
+            except ValueError as e:
+                conn.rollback()
+                errors.append({"row": line, "message": str(e)})
+            except pymysql.MySQLError:
+                conn.rollback()
+                errors.append({"row": line, "message": "gagal simpan ke database"})
+        # hitung ulang segmen setelah impor
+        with conn.cursor() as cur:
+            assigned = recalc_segments(cur)
+
+    return ok({"imported": imported, "items": total_items,
+               "failed": len(errors), "errors": errors[:20],
+               "segments_recalculated": assigned})
 
 
-# ---------- Analytics (dipakai M4) ----------
+# ---------- Analytics (dipakai M4 dan frontend) ----------
 
 @router.get("/analytics/summary")
-def analytics_summary():
+def analytics_summary(days: str = "30", channel: str = ""):
+    """Ringkasan dashboard. days: 7/30/90/all; channel kosong = semua.
+    revenue_previous = periode sebelumnya dengan panjang sama."""
+    if days not in ("7", "30", "90", "all"):
+        raise HTTPException(400, detail=fail(
+            "VALIDATION_ERROR", "days harus 7, 30, 90, atau all"))
+    if channel and channel not in VALID_CHANNELS:
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "channel tidak sah"))
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT COALESCE(SUM(total),0) AS revenue, COUNT(*) AS orders_count "
-                "FROM orders WHERE status='completed'")
-            rev = cur.fetchone()
-            cur.execute("SELECT COUNT(*) AS n FROM customers")
-            customers_n = cur.fetchone()["n"]
-            cur.execute("SELECT COUNT(*) AS n FROM products")
-            products_n = cur.fetchone()["n"]
-    now = datetime.now()
-    period = {"from": (now - timedelta(days=30)).date().isoformat(), "to": now.date().isoformat()}
-    return ok({"revenue": float(rev["revenue"]), "orders_count": rev["orders_count"],
-               "customers_count": customers_n, "products_count": products_n,
-               "period": period})
+            data = analytics_summary_data(cur, days, channel or None)
+    return ok(data)
+
+
+@router.get("/analytics/by-channel")
+def analytics_by_channel(days: int = 30):
+    with db() as conn:
+        with conn.cursor() as cur:
+            rows = by_channel_data(cur, days)
+    return ok(rows)
+
+
+@router.get("/analytics/revenue-trend")
+def analytics_revenue_trend(days: int = 30, channel: str = ""):
+    """Revenue harian; tanggal kosong diisi 0."""
+    if channel and channel not in VALID_CHANNELS:
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "channel tidak sah"))
+    with db() as conn:
+        with conn.cursor() as cur:
+            rows = revenue_trend_data(cur, days, channel or None)
+    return ok(rows)
 
 
 @router.get("/analytics/top-products")
@@ -222,69 +317,9 @@ def top_products(limit: int = 5, days: int = 30):
 
 
 @router.get("/analytics/metrics")
-def analytics_metrics():
-    """Metrik untuk deteksi gap (dipakai M4)."""
+def analytics_metrics(days: int = 30):
+    """Metrik untuk deteksi gap (dipakai M4) — memakai metrics.py bersama."""
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT COALESCE(SUM(total),0) AS r FROM orders WHERE status='completed' "
-                "AND created_at >= NOW() - INTERVAL 30 DAY")
-            cur_rev = float(cur.fetchone()["r"])
-            cur.execute(
-                "SELECT COALESCE(SUM(total),0) AS r FROM orders WHERE status='completed' "
-                "AND created_at >= NOW() - INTERVAL 60 DAY AND created_at < NOW() - INTERVAL 30 DAY")
-            prev_rev = float(cur.fetchone()["r"])
-            cur.execute(
-                "SELECT COUNT(*) AS n FROM orders WHERE created_at >= NOW() - INTERVAL 30 DAY")
-            orders_30 = cur.fetchone()["n"]
-            cur.execute(
-                "SELECT COUNT(*) AS n FROM orders WHERE status='cancelled' "
-                "AND created_at >= NOW() - INTERVAL 30 DAY")
-            cancelled_30 = cur.fetchone()["n"]
-            cur.execute(
-                "SELECT COUNT(*) AS total, "
-                "SUM(CASE WHEN n > 1 THEN 1 ELSE 0 END) AS `repeat` "
-                "FROM (SELECT customer_id, COUNT(*) AS n FROM orders GROUP BY customer_id) t")
-            rp = cur.fetchone()
-            repeat_rate = float(rp["repeat"] or 0) / rp["total"] if rp["total"] else 0.0
-            # stok mati: ada stok, tidak laku 30 hari
-            cur.execute(
-                "SELECT p.id AS product_id, p.name AS product_name, p.stock "
-                "FROM products p WHERE p.stock > 0 AND p.is_active = 1 AND p.id NOT IN ("
-                "  SELECT DISTINCT oi.product_id FROM order_items oi "
-                "  JOIN orders o ON o.id = oi.order_id "
-                "  WHERE o.created_at >= NOW() - INTERVAL 30 DAY)")
-            dead_stock = cur.fetchall()
-            # best seller hampir habis
-            cur.execute(
-                "SELECT t.product_id, p.name AS product_name, t.sold, p.stock "
-                "FROM (SELECT oi.product_id, SUM(oi.quantity) AS sold "
-                "      FROM order_items oi JOIN orders o ON o.id = oi.order_id "
-                "      WHERE o.status='completed' AND o.created_at >= NOW() - INTERVAL 30 DAY "
-                "      GROUP BY oi.product_id) t "
-                "JOIN products p ON p.id = t.product_id "
-                "WHERE p.stock <= 5 ORDER BY t.sold DESC LIMIT 10")
-            low_stock = cur.fetchall()
-            cur.execute(
-                "SELECT COUNT(*) AS n FROM customers c WHERE c.id NOT IN ("
-                "  SELECT customer_id FROM orders WHERE created_at >= NOW() - INTERVAL 90 DAY)")
-            inactive = cur.fetchone()["n"]
-            cur.execute(
-                "SELECT COALESCE(SUM(total),0) AS total_rev FROM orders WHERE status='completed'")
-            total_rev = float(cur.fetchone()["total_rev"])
-            cur.execute(
-                "SELECT COALESCE(SUM(o.total),0) AS top_rev FROM ("
-                "  SELECT customer_id, SUM(total) AS total FROM orders WHERE status='completed' "
-                "  GROUP BY customer_id ORDER BY total DESC LIMIT 5) o")
-            top_rev = float(cur.fetchone()["top_rev"])
-    return ok({
-        "revenue_current_30d": cur_rev,
-        "revenue_previous_30d": prev_rev,
-        "repeat_purchase_rate": round(repeat_rate, 2),
-        "cancelled_rate_30d": round(cancelled_30 / orders_30, 2) if orders_30 else 0.0,
-        "avg_order_value": round(cur_rev / orders_30, 2) if orders_30 else 0.0,
-        "dead_stock": dead_stock,
-        "best_sellers_low_stock": low_stock,
-        "inactive_customers_90d": inactive,
-        "top_customer_concentration": round(top_rev / total_rev, 2) if total_rev else 0.0,
-    })
+            m = compute_metrics(cur, days)
+    return ok(m)

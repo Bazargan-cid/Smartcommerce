@@ -3,8 +3,18 @@
 Pembagian aman (PRD §7): angka dan gap dihitung backend dengan SQL,
 AI hanya menjelaskan dan merekomendasikan. Retrieval = query SQL biasa,
 hasilnya disuntikkan ke prompt (RAG tanpa vector DB untuk MVP).
+
+Perbaikan:
+- AI diminta membalas JSON {"penjelasan", "rekomendasi"} dan diparse dengan aman.
+- Gap dead_stock digabung satu gap (maks N produk), panggilan AI paralel.
+- Gap ketujuh: konsentrasi revenue pada segelintir pelanggan.
+- Hasil analisis terakhir disimpan di memori server untuk GET /insights.
+- Semua ambang di metrics.THRESHOLDS.
 """
+import asyncio
+import json
 import os
+import re
 from datetime import datetime
 
 import httpx
@@ -12,6 +22,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from helpers import db, ok, fail
+from metrics import compute_metrics, THRESHOLDS
 
 router = APIRouter(tags=["ai"])
 
@@ -19,13 +30,60 @@ AI_API_KEY = os.getenv("AI_API_KEY", "")
 AI_BASE_URL = os.getenv("AI_BASE_URL", "")
 AI_MODEL = os.getenv("AI_MODEL", "")
 
+# Hasil analisis terakhir di memori server (tidak perlu tabel baru)
+_last_insights: dict | None = None
 
-async def call_ai(prompt: str) -> str:
-    """Panggil model AI. Jika belum dikonfigurasi, pakai penjelasan template
-    berbasis data (supaya alur tetap jalan untuk demo)."""
+# Rekomendasi bawaan per jenis gap bila AI gagal diparse
+DEFAULT_RECS = {
+    "dead_stock": "Buat promo bundling dengan produk terlaris atau diskon untuk produk tersebut.",
+    "best_seller_low_stock": "Restock sekarang dan tahan promo sampai stok aman.",
+    "inactive_customers": "Kirim kampanye win-back khusus segmen tidak aktif.",
+    "low_repeat_purchase": "Jalankan program loyalitas dan pesan terima kasih setelah order pertama.",
+    "revenue_decline": "Cari produk atau segmen penyebab penurunan, lalu usulkan kampanye.",
+    "high_cancellations": "Periksa stok, harga, dan proses pembayaran.",
+    "revenue_concentration": "Dorong produk lain dan tambah pelanggan baru.",
+}
+
+AI_TIMEOUT = 30  # detik per panggilan AI
+
+
+def _parse_ai_json(text: str, gap_type: str) -> tuple[str, str]:
+    """Parse jawaban AI. Buang pagar ```json bila ada. Bila gagal,
+    seluruh teks jadi penjelasan + rekomendasi bawaan per jenis gap."""
+    cleaned = text.strip()
+    m = re.search(r"```(?:json)?\s*(.*?)```", cleaned, re.S)
+    if m:
+        cleaned = m.group(1).strip()
+    try:
+        data = json.loads(cleaned)
+        if isinstance(data, dict):
+            penjelasan = str(data.get("penjelasan", "")).strip() or cleaned
+            rekomendasi = str(data.get("rekomendasi", "")).strip()
+            if not rekomendasi:
+                rekomendasi = DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas.")
+            return penjelasan, rekomendasi
+    except (json.JSONDecodeError, AttributeError):
+        pass
+    return cleaned, DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas.")
+
+
+def _local_answer(prompt: str, gap_type: str) -> str:
+    """Fallback deterministik bila AI_API_KEY kosong: format JSON yang sama."""
+    lines = [l for l in prompt.splitlines() if l.strip()]
+    keep = [l for l in lines if not l.startswith(("Gunakan", "Kamu", "Tulis", "Balas"))]
+    data = " ".join(keep[-4:])
+    return json.dumps({
+        "penjelasan": f"[mode lokal — AI_API_KEY belum diisi] Ringkasan data nyata: {data}",
+        "rekomendasi": DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas."),
+    }, ensure_ascii=False)
+
+
+async def call_ai(prompt: str, gap_type: str = "") -> tuple[str, str]:
+    """Panggil model AI dan kembalikan (penjelasan, rekomendasi).
+    Jika belum dikonfigurasi, pakai mode lokal supaya alur tetap jalan."""
     if AI_API_KEY and AI_BASE_URL:
         try:
-            async with httpx.AsyncClient(timeout=60) as client:
+            async with httpx.AsyncClient(timeout=AI_TIMEOUT) as client:
                 resp = await client.post(
                     f"{AI_BASE_URL}/chat/completions",
                     headers={"Authorization": f"Bearer {AI_API_KEY}"},
@@ -33,136 +91,112 @@ async def call_ai(prompt: str) -> str:
                           "messages": [{"role": "user", "content": prompt}],
                           "temperature": 0.4})
                 resp.raise_for_status()
-                return resp.json()["choices"][0]["message"]["content"]
-        except Exception as e:
-            raise HTTPException(502, detail=fail("AI_UNAVAILABLE", f"AI API gagal: {e}"))
-    return _local_answer(prompt)
-
-
-def _local_answer(prompt: str) -> str:
-    """Fallback deterministik: ekstrak bagian PERMINTAAN + ringkas data prompt."""
-    lines = [l for l in prompt.splitlines() if l.strip()]
-    keep = [l for l in lines if not l.startswith(("Gunakan", "Kamu", "Tulis"))]
-    return ("[mode lokal — AI_API_KEY belum diisi] Ringkasan berdasarkan data nyata:\n"
-            + "\n".join(keep[-6:])
-            + "\nRekomendasi: tutup gap dengan promo yang menyasar data di atas.")
+                text = resp.json()["choices"][0]["message"]["content"]
+                return _parse_ai_json(text, gap_type)
+        except Exception:
+            # fallback per gap bila AI gagal/timeout
+            penjelasan = "AI sedang tidak tersedia — lihat data pendukung gap."
+            return penjelasan, DEFAULT_RECS.get(gap_type, "Tindak lanjuti data di atas.")
+    text = _local_answer(prompt, gap_type)
+    return _parse_ai_json(text, gap_type)
 
 
 # ---------- Deteksi gap (alur 0) ----------
 
 @router.post("/insights/analyze")
-async def analyze_insights(days: int = 30):
-    """Backend menjalankan aturan gap dari data nyata (SQL), lalu hasilnya
-    dikirim ke AI untuk penjelasan & rekomendasi. AI tidak menghitung angka."""
-    gaps = []
+async def analyze_insights(days: int = THRESHOLDS["days"]):
+    """Backend menjalankan aturan gap dari data nyata (SQL), lalu semua gap
+    dijelaskan AI secara paralel. AI tidak menghitung angka."""
+    global _last_insights
+    t = THRESHOLDS
+
     with db() as conn:
         with conn.cursor() as cur:
-            # 1. Stok mati
-            cur.execute(
-                "SELECT p.id AS product_id, p.name AS product_name, p.stock "
-                "FROM products p WHERE p.stock > 0 AND p.is_active=1 AND p.id NOT IN ("
-                "  SELECT DISTINCT oi.product_id FROM order_items oi "
-                "  JOIN orders o ON o.id = oi.order_id "
-                "  WHERE o.created_at >= NOW() - INTERVAL %s DAY)", (days,))
-            for r in cur.fetchall():
-                gaps.append({"id": f"dead_stock_{r['product_id']}", "type": "dead_stock",
-                             "priority": "high", "supporting_data": r})
-            # 2. Best seller hampir habis
-            cur.execute(
-                "SELECT t.product_id, p.name AS product_name, t.sold, p.stock FROM ("
-                "  SELECT oi.product_id, SUM(oi.quantity) AS sold FROM order_items oi "
-                "  JOIN orders o ON o.id = oi.order_id AND o.status='completed' "
-                "  WHERE o.created_at >= NOW() - INTERVAL %s DAY GROUP BY oi.product_id) t "
-                "JOIN products p ON p.id = t.product_id WHERE p.stock <= 5 "
-                "ORDER BY t.sold DESC LIMIT 10", (days,))
-            for r in cur.fetchall():
-                gaps.append({"id": f"low_stock_{r['product_id']}",
-                             "type": "best_seller_low_stock", "priority": "high",
-                             "supporting_data": r})
-            # 3. Pelanggan tidak aktif > 90 hari
-            cur.execute(
-                "SELECT COUNT(*) AS n FROM customers c WHERE c.id NOT IN ("
-                "  SELECT customer_id FROM orders WHERE created_at >= NOW() - INTERVAL 90 DAY)")
-            n = cur.fetchone()["n"]
-            if n > 0:
-                gaps.append({"id": "inactive_customers", "type": "inactive_customers",
-                             "priority": "medium", "supporting_data": {"count": n}})
-            # 4. Repeat purchase rendah
-            cur.execute(
-                "SELECT COUNT(*) AS total, SUM(CASE WHEN n > 1 THEN 1 ELSE 0 END) AS `repeat` "
-                "FROM (SELECT customer_id, COUNT(*) AS n FROM orders GROUP BY customer_id) t")
-            rp = cur.fetchone()
-            rate = float(rp["repeat"] or 0) / rp["total"] if rp["total"] else 0
-            if rate < 0.5:
-                gaps.append({"id": "low_repeat_purchase", "type": "low_repeat_purchase",
-                             "priority": "medium",
-                             "supporting_data": {"rate": round(rate, 2),
-                                                 "customers": rp["total"]}})
-            # 5. Revenue turun
-            cur.execute(
-                "SELECT COALESCE(SUM(total),0) AS r FROM orders WHERE status='completed' "
-                "AND created_at >= NOW() - INTERVAL 30 DAY")
-            cur_rev = float(cur.fetchone()["r"])
-            cur.execute(
-                "SELECT COALESCE(SUM(total),0) AS r FROM orders WHERE status='completed' "
-                "AND created_at >= NOW() - INTERVAL 60 DAY "
-                "AND created_at < NOW() - INTERVAL 30 DAY")
-            prev_rev = float(cur.fetchone()["r"])
-            if prev_rev > 0 and cur_rev < prev_rev * 0.8:
-                gaps.append({"id": "revenue_decline", "type": "revenue_decline",
-                             "priority": "high",
-                             "supporting_data": {"current": cur_rev, "previous": prev_rev}})
-            # 6. Banyak order dibatalkan
-            cur.execute(
-                "SELECT COUNT(*) AS n FROM orders WHERE created_at >= NOW() - INTERVAL 30 DAY")
-            orders_30 = cur.fetchone()["n"]
-            cur.execute(
-                "SELECT COUNT(*) AS n FROM orders WHERE status='cancelled' "
-                "AND created_at >= NOW() - INTERVAL 30 DAY")
-            canc = cur.fetchone()["n"]
-            rate_c = canc / orders_30 if orders_30 else 0
-            if rate_c > 0.05:
-                gaps.append({"id": "high_cancellations", "type": "high_cancellations",
-                             "priority": "medium",
-                             "supporting_data": {"rate": round(rate_c, 2),
-                                                 "cancelled": canc}})
+            m = compute_metrics(cur, days)
 
-    # AI menjelaskan tiap gap — RAG: data nyata masuk prompt
-    for g in gaps:
+    gaps = []
+
+    # 1. Stok mati — satu gap berisi maks N produk (urut nilai stok terbesar)
+    if m["dead_stock"]:
+        top = [
+            {"product_id": d["product_id"], "product_name": d["product_name"],
+             "stock": d["stock"]}
+            for d in m["dead_stock"][:t["dead_stock_max"]]
+        ]
+        gaps.append({
+            "id": "dead_stock", "type": "dead_stock", "priority": "high",
+            "supporting_data": {"products": top, "total_products": m["dead_stock_total"]}})
+
+    # 2. Best seller hampir habis
+    for d in m["best_sellers_low_stock"]:
+        gaps.append({
+            "id": f"low_stock_{d['product_id']}", "type": "best_seller_low_stock",
+            "priority": "high",
+            "supporting_data": {"product_id": d["product_id"],
+                                "product_name": d["product_name"],
+                                "sold": int(d["sold"]), "stock": d["stock"]}})
+
+    # 3. Pelanggan tidak aktif > 90 hari (pernah order)
+    if m["inactive_customers"] > 0:
+        gaps.append({
+            "id": "inactive_customers", "type": "inactive_customers",
+            "priority": "medium",
+            "supporting_data": {"count": m["inactive_customers"]}})
+
+    # 4. Repeat purchase rendah (order non-cancelled)
+    if m["repeat_purchase_rate"] < t["repeat_rate"]:
+        gaps.append({
+            "id": "low_repeat_purchase", "type": "low_repeat_purchase",
+            "priority": "medium",
+            "supporting_data": {"rate": m["repeat_purchase_rate"]}})
+
+    # 5. Revenue turun vs periode sebelumnya
+    if (m["revenue_previous"] > 0
+            and m["revenue_current"] < m["revenue_previous"] * t["revenue_decline"]):
+        gaps.append({
+            "id": "revenue_decline", "type": "revenue_decline", "priority": "high",
+            "supporting_data": {"current": m["revenue_current"],
+                                "previous": m["revenue_previous"]}})
+
+    # 6. Banyak order dibatalkan
+    if m["cancelled_rate"] > t["cancelled_rate"]:
+        gaps.append({
+            "id": "high_cancellations", "type": "high_cancellations",
+            "priority": "medium",
+            "supporting_data": {"rate": m["cancelled_rate"],
+                                "cancelled": m["cancelled_count"]}})
+
+    # 7. Konsentrasi revenue pada segelintir pelanggan
+    if m["top_customer_concentration"] > t["concentration"]:
+        gaps.append({
+            "id": "revenue_concentration", "type": "revenue_concentration",
+            "priority": "high",
+            "supporting_data": {"top5_share": m["top_customer_concentration"]}})
+
+    # Panggilan AI paralel untuk semua gap
+    async def explain(g: dict) -> None:
         prompt = (
             "Kamu asisten marketing toko online skincare.\n"
             "Gunakan HANYA data di bawah. Jangan mengarang angka.\n"
             f"GAP: {g['type']} (prioritas {g['priority']})\n"
-            f"DATA: {g['supporting_data']}\n"
-            "Jelaskan gap ini dalam 1-2 kalimat, lalu beri 1 rekomendasi tindakan konkret.")
-        g["ai_explanation"], g["ai_recommendation"] = _split_explanation(
-            await call_ai(prompt))
+            f"DATA: {json.dumps(g['supporting_data'], default=str)}\n"
+            'Balas HANYA JSON: {"penjelasan": "1-2 kalimat", '
+            '"rekomendasi": "1 tindakan konkret"}')
+        g["ai_explanation"], g["ai_recommendation"] = await call_ai(prompt, g["type"])
 
-    result = {"generated_at": datetime.now().isoformat(), "gaps": gaps}
-    return ok(result)
+    if gaps:
+        await asyncio.gather(*(explain(g) for g in gaps))
 
-
-def _split_explanation(text: str):
-    parts = text.split("Rekomendasi:")
-    if len(parts) == 2:
-        return parts[0].strip(), parts[1].strip()
-    return text.strip(), "Lihat penjelasan di atas."
+    _last_insights = {"generated_at": datetime.now().isoformat(), "gaps": gaps}
+    return ok(_last_insights)
 
 
 @router.get("/insights")
 def latest_insights():
-    """Riwayat sederhana: hitung ulang ringkasan gap terakhir."""
-    with db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT (SELECT COUNT(*) FROM products WHERE stock <= 5) AS low_stock_products, "
-                "(SELECT COUNT(*) FROM customers c WHERE c.id NOT IN ("
-                "  SELECT customer_id FROM orders WHERE created_at >= NOW() - INTERVAL 90 DAY)"
-                ") AS inactive_customers, "
-                "(SELECT COALESCE(SUM(total),0) FROM orders WHERE status='completed' "
-                " AND created_at >= NOW() - INTERVAL 30 DAY) AS revenue_30d")
-            summary = cur.fetchone()
-    return ok({"summary": summary})
+    """Hasil analisis terakhir dari memori server (bukan hitung ulang)."""
+    if _last_insights is None:
+        return ok({"generated_at": None, "gaps": []})
+    return ok(_last_insights)
 
 
 # ---------- Kampanye (alur 3: eksekusi RAG) ----------
@@ -188,7 +222,8 @@ class CampaignIn(BaseModel):
 
 @router.post("/marketing/generate")
 async def marketing_generate(body: GenerateIn):
-    """RAG: ambil data nyata dulu (SQL), susun prompt, baru panggil AI."""
+    """RAG: ambil data nyata dulu (SQL), susun prompt, baru panggil AI.
+    Konteks memuat kebiasaan beli segmen (rata-rata order, belanja, produk favorit)."""
     context = {}
     with db() as conn:
         with conn.cursor() as cur:
@@ -198,11 +233,36 @@ async def marketing_generate(body: GenerateIn):
                 context["product"] = cur.fetchone()
             if body.segment_id:
                 cur.execute(
-                    "SELECT s.name, COUNT(m.customer_id) AS customers_count "
+                    "SELECT s.id, s.name, COUNT(m.customer_id) AS customers_count "
                     "FROM customer_segments s "
                     "LEFT JOIN customer_segment_map m ON m.segment_id = s.id "
-                    "WHERE s.id=%s GROUP BY s.name", (body.segment_id,))
-                context["segment"] = cur.fetchone()
+                    "WHERE s.id=%s GROUP BY s.id, s.name", (body.segment_id,))
+                seg = cur.fetchone()
+                if seg:
+                    # kebiasaan beli segmen
+                    cur.execute(
+                        "SELECT COUNT(*) AS customers_with_orders, COALESCE(AVG(t.total),0) AS avg_spent "
+                        "FROM (SELECT o.customer_id, SUM(o.total) AS total FROM orders o "
+                        "      JOIN customer_segment_map m ON m.customer_id = o.customer_id "
+                        "      WHERE m.segment_id=%s AND o.status != 'cancelled' "
+                        "      GROUP BY o.customer_id) t", (body.segment_id,))
+                    hab = cur.fetchone()
+                    cur.execute(
+                        "SELECT p.name, SUM(oi.quantity) AS qty FROM order_items oi "
+                        "JOIN orders o ON o.id = oi.order_id "
+                        "JOIN customer_segment_map m ON m.customer_id = o.customer_id "
+                        "JOIN products p ON p.id = oi.product_id "
+                        "WHERE m.segment_id=%s AND o.status != 'cancelled' "
+                        "GROUP BY p.id ORDER BY qty DESC LIMIT 1", (body.segment_id,))
+                    fav = cur.fetchone()
+                    n = max(seg["customers_count"], 1)
+                    context["segment"] = {
+                        "name": seg["name"],
+                        "customers_count": seg["customers_count"],
+                        "avg_orders": round(hab["customers_with_orders"] / n, 1),
+                        "avg_spent": round(float(hab["avg_spent"]), 0),
+                        "favorite_product": fav["name"] if fav else None,
+                    }
             cur.execute(
                 "SELECT p.name FROM order_items oi "
                 "JOIN orders o ON o.id = oi.order_id AND o.status='completed' "
@@ -215,13 +275,57 @@ async def marketing_generate(body: GenerateIn):
     prompt = (
         "Kamu asisten marketing toko online skincare.\n"
         "Gunakan HANYA data di bawah. Jangan mengarang harga atau stok.\n"
-        f"PRODUK: {context.get('product')}\n"
-        f"SEGMEN: {context.get('segment')}\n"
-        f"TREN: {context['trend']}\n"
+        f"PRODUK: {json.dumps(context.get('product'), default=str)}\n"
+        f"SEGMEN: {json.dumps(context.get('segment'), default=str)}\n"
+        f"TREN: {json.dumps(context['trend'], default=str)}\n"
         f"PERMINTAAN: {body.goal}, tone {body.tone}, channel {body.channel}\n"
-        "Tulis konten kampanye.")
-    text = await call_ai(prompt)
-    return ok({"generated_text": text, "context_used": context})
+        "Jangan menawarkan diskon atau angka yang tidak ada di PERMINTAAN atau data.\n"
+        'Balas HANYA JSON: {"konten": "teks kampanye siap kirim"}')
+
+    if AI_API_KEY and AI_BASE_URL:
+        try:
+            async with httpx.AsyncClient(timeout=AI_TIMEOUT) as client:
+                resp = await client.post(
+                    f"{AI_BASE_URL}/chat/completions",
+                    headers={"Authorization": f"Bearer {AI_API_KEY}"},
+                    json={"model": AI_MODEL,
+                          "messages": [{"role": "user", "content": prompt}],
+                          "temperature": 0.4})
+                resp.raise_for_status()
+                text = resp.json()["choices"][0]["message"]["content"].strip()
+                m = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
+                if m:
+                    text = m.group(1).strip()
+                try:
+                    konten = str(json.loads(text).get("konten", text))
+                except json.JSONDecodeError:
+                    konten = text
+        except Exception:
+            konten = "[AI tidak tersedia] Susun ulang kampanye dari data konteks: " + \
+                json.dumps(context, default=str)
+    else:
+        konten = ("[mode lokal — AI_API_KEY belum diisi] Ringkasan berdasarkan data nyata:\n"
+                  f"PRODUK: {json.dumps(context.get('product'), default=str)}\n"
+                  f"SEGMEN: {json.dumps(context.get('segment'), default=str)}\n"
+                  f"TREN: {json.dumps(context['trend'], default=str)}\n"
+                  f"PERMINTAAN: {body.goal}, tone {body.tone}, channel {body.channel}")
+
+    # verifikasi ringan: angka Rp di teks dibandingkan harga di konteks
+    warnings = []
+    known = []
+    if context.get("product"):
+        known.append(float(context["product"]["price"]))
+    if context.get("segment", {}).get("avg_spent"):
+        known.append(float(context["segment"]["avg_spent"]))
+    for rp in re.findall(r"Rp\s?([\d.,]+)", konten):
+        try:
+            val = float(rp.replace(".", "").replace(",", "."))
+        except ValueError:
+            continue
+        if known and not any(abs(val - k) < 1 for k in known):
+            warnings.append(f"Angka Rp {rp} tidak cocok dengan data konteks — periksa ulang.")
+
+    return ok({"generated_text": konten, "context_used": context, "warnings": warnings})
 
 
 @router.post("/campaigns")

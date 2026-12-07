@@ -1,39 +1,76 @@
-"""M1 — Pelanggan & segmentasi."""
+"""M1 — Pelanggan & segmentasi.
+
+Perbaikan: 409 untuk email duplikat / hapus pelanggan ber-order, PATCH sebagian field,
+list pelanggan memuat segments + orders_count + total_spent, recalc via metrics.py.
+"""
 import csv
 import io
+import re
 
+import pymysql.err
 from fastapi import APIRouter, HTTPException, UploadFile, File
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel
+from typing import Optional
 
 from helpers import db, ok, fail
+from metrics import recalc_segments
 
 router = APIRouter(tags=["customers"])
 
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
 
 class CustomerIn(BaseModel):
-    name: str
-    email: str
-    phone: str | None = None
-    address: str | None = None
-    channel: str = "manual"
+    name: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    channel: Optional[str] = None
+
+
+def _validate(body: CustomerIn):
+    if body.email is not None and not EMAIL_RE.match(body.email):
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Format email tidak valid"))
+    if body.name is not None and not body.name.strip():
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Nama tidak boleh kosong"))
+
+
+def _dup(e: pymysql.err.IntegrityError):
+    return HTTPException(409, detail=fail(
+        "DUPLICATE_EMAIL", "Email sudah terdaftar — gunakan email lain"))
 
 
 @router.get("/customers")
 def list_customers(q: str = "", page: int = 1, limit: int = 20):
     limit = min(limit, 100)
     offset = (page - 1) * limit
+    like = f"%{q}%"
     with db() as conn:
         with conn.cursor() as cur:
-            like = f"%{q}%"
             cur.execute(
                 "SELECT COUNT(*) AS n FROM customers WHERE name LIKE %s OR email LIKE %s",
                 (like, like))
             total = cur.fetchone()["n"]
             cur.execute(
-                "SELECT id, name, email, phone, channel, created_at FROM customers "
-                "WHERE name LIKE %s OR email LIKE %s ORDER BY id LIMIT %s OFFSET %s",
+                "SELECT c.id, c.name, c.email, c.phone, c.channel, c.created_at, "
+                "  COALESCE(o.orders_count, 0) AS orders_count, "
+                "  COALESCE(o.total_spent, 0) AS total_spent, "
+                "  COALESCE(seg.names, '') AS segments "
+                "FROM customers c "
+                "LEFT JOIN (SELECT customer_id, COUNT(*) AS orders_count, "
+                "           SUM(CASE WHEN status='completed' THEN total END) AS total_spent "
+                "           FROM orders GROUP BY customer_id) o ON o.customer_id = c.id "
+                "LEFT JOIN (SELECT m.customer_id, GROUP_CONCAT(s.name ORDER BY s.id) AS names "
+                "           FROM customer_segment_map m "
+                "           JOIN customer_segments s ON s.id = m.segment_id "
+                "           GROUP BY m.customer_id) seg ON seg.customer_id = c.id "
+                "WHERE c.name LIKE %s OR c.email LIKE %s "
+                "ORDER BY total_spent DESC LIMIT %s OFFSET %s",
                 (like, like, limit, offset))
             rows = cur.fetchall()
+    for r in rows:
+        r["segments"] = [s for s in (r.pop("segments") or "").split(",") if s]
+        r["total_spent"] = float(r["total_spent"])
     return ok({"rows": rows, "meta": {"page": page, "limit": limit, "total": total}})
 
 
@@ -55,33 +92,55 @@ def get_customer(customer_id: int):
 
 @router.post("/customers")
 def create_customer(body: CustomerIn):
-    with db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO customers (name, email, phone, address, channel) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (body.name, body.email, body.phone, body.address, body.channel))
-            cid = cur.lastrowid
-    return ok({"id": cid, **body.model_dump()})
+    _validate(body)
+    if not body.name or not body.email:
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Nama dan email wajib"))
+    try:
+        with db() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO customers (name, email, phone, address, channel) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (body.name.strip(), body.email.strip(), body.phone, body.address,
+                     body.channel or "manual"))
+                cid = cur.lastrowid
+    except pymysql.err.IntegrityError:
+        raise _dup(None)
+    return ok({"id": cid, **{k: v for k, v in body.model_dump().items() if v is not None}})
 
 
 @router.patch("/customers/{customer_id}")
 def update_customer(customer_id: int, body: CustomerIn):
-    with db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "UPDATE customers SET name=%s, email=%s, phone=%s, address=%s, channel=%s "
-                "WHERE id=%s",
-                (body.name, body.email, body.phone, body.address, body.channel, customer_id))
-            if cur.rowcount == 0:
-                raise HTTPException(404, detail=fail("NOT_FOUND", "Pelanggan tidak ditemukan"))
-    return ok({"id": customer_id, **body.model_dump()})
+    """PATCH sebagian field — hanya field yang dikirim yang diubah."""
+    _validate(body)
+    fields = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not fields:
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Tidak ada field untuk diubah"))
+    sets = ", ".join(f"{k}=%s" for k in fields)
+    try:
+        with db() as conn:
+            with conn.cursor() as cur:
+                cur.execute(f"UPDATE customers SET {sets} WHERE id=%s",
+                            (*fields.values(), customer_id))
+                if cur.rowcount == 0:
+                    cur.execute("SELECT id FROM customers WHERE id=%s", (customer_id,))
+                    if not cur.fetchone():
+                        raise HTTPException(404, detail=fail(
+                            "NOT_FOUND", "Pelanggan tidak ditemukan"))
+    except pymysql.err.IntegrityError:
+        raise _dup(None)
+    return ok({"id": customer_id, **fields})
 
 
 @router.delete("/customers/{customer_id}")
 def delete_customer(customer_id: int):
     with db() as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS n FROM orders WHERE customer_id=%s",
+                        (customer_id,))
+            if cur.fetchone()["n"] > 0:
+                raise HTTPException(409, detail=fail(
+                    "HAS_ORDERS", "Pelanggan punya riwayat order — tidak bisa dihapus"))
             cur.execute("DELETE FROM customers WHERE id=%s", (customer_id,))
             if cur.rowcount == 0:
                 raise HTTPException(404, detail=fail("NOT_FOUND", "Pelanggan tidak ditemukan"))
@@ -143,38 +202,11 @@ def segment_customers(segment_id: int):
 
 
 @router.post("/segments/recalculate")
-def recalculate_segments():
+def recalculate_segments_route():
     """Alur 4: hitung ulang segmen semua pelanggan dari riwayat order."""
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT c.id, COUNT(o.id) AS orders_count, "
-                "COALESCE(SUM(CASE WHEN o.status='completed' THEN o.total END), 0) AS spent, "
-                "MAX(o.created_at) AS last_order "
-                "FROM customers c LEFT JOIN orders o ON o.customer_id = c.id "
-                "GROUP BY c.id")
-            stats = cur.fetchall()
-            cur.execute("DELETE FROM customer_segment_map")
-            assigned = {"VIP": 0, "aktif": 0, "tidak_aktif": 0, "baru": 0}
-            seg_id = {"VIP": 1, "aktif": 2, "tidak_aktif": 3, "baru": 4}
-            for s in stats:
-                n = s["orders_count"]
-                if n == 0:
-                    seg = "baru"
-                elif s["last_order"] and (
-                        ( __import__("datetime").datetime.now() - s["last_order"]).days > 90):
-                    seg = "tidak_aktif"
-                elif n >= 4 and s["spent"] >= 1_000_000:
-                    seg = "VIP"
-                elif s["last_order"] and (
-                        ( __import__("datetime").datetime.now() - s["last_order"]).days <= 30):
-                    seg = "aktif"
-                else:
-                    seg = "tidak_aktif"
-                assigned[seg] += 1
-                cur.execute(
-                    "INSERT INTO customer_segment_map (customer_id, segment_id) VALUES (%s, %s)",
-                    (s["id"], seg_id[seg]))
+            assigned = recalc_segments(cur)
     return ok({"assigned": assigned})
 
 
@@ -188,7 +220,7 @@ async def import_customers(file: UploadFile = File(...)):
         with conn.cursor() as cur:
             for i, row in enumerate(reader, 2):
                 name, email = (row.get("name") or "").strip(), (row.get("email") or "").strip()
-                if not name or "@" not in email:
+                if not name or not EMAIL_RE.match(email):
                     errors.append({"row": i, "message": "nama atau email tidak valid"})
                     continue
                 try:
@@ -199,6 +231,6 @@ async def import_customers(file: UploadFile = File(...)):
                          (row.get("address") or "").strip() or None,
                          (row.get("channel") or "manual").strip()))
                     imported += 1
-                except Exception:
+                except pymysql.err.IntegrityError:
                     errors.append({"row": i, "message": "email sudah terdaftar"})
     return ok({"imported": imported, "failed": len(errors), "errors": errors[:20]})

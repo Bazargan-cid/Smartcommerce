@@ -3,6 +3,9 @@ import os
 from contextlib import contextmanager
 
 import pymysql
+from dotenv import load_dotenv
+
+load_dotenv()
 
 POOL_ARGS = dict(
     host=os.getenv("DB_HOST", "localhost"),

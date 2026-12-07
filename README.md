@@ -1,2 +1,69 @@
-# Smartcommerce
-Online Market Solution
+# SmartCommerce AI
+
+Online market solution — AI membaca data toko, menemukan gap bisnis, lalu membantu owner
+menutupnya lewat rekomendasi dan konten kampanye (konsep RAG: angka dihitung SQL, AI hanya
+menjelaskan). Hackathon ILMUcode: Jom Bina 1–8 Des 2026.
+
+Dokumen: [`PRD.md`](./PRD.md) (kebutuhan), [`AGENT.md`](./AGENT.md) (konvensi),
+[`API_CONTRACT.md`](./API_CONTRACT.md) (kontrak endpoint).
+
+## Stack
+
+- **Backend**: FastAPI + pymysql (Python 3.10+), port 8000
+- **Frontend**: Next.js (App Router, TypeScript), port 3000
+- **Database**: MySQL / MariaDB — 8 tabel dengan foreign key (`backend/schema.sql`)
+
+## Cara menjalankan
+
+1. **Database** — siapkan MySQL kosong, lalu muat skema dan data contoh:
+
+   ```bash
+   mysql -u root < backend/schema.sql
+   mysql -u root < backend/seed/seed.sql
+   ```
+
+   Data contoh: toko skincare, 30 produk, 50 pelanggan, 200 order (deterministik, seed=42).
+
+2. **Backend**:
+
+   ```bash
+   cd backend
+   pip install -r requirements.txt
+   cp .env.example .env          # isi DB_PASSWORD dan AI_API_KEY bila ada
+   python -m uvicorn main:app --reload --port 8000
+   ```
+
+   Tanpa `AI_API_KEY`, modul AI jalan di mode lokal (penjelasan template berbasis data).
+
+3. **Frontend**:
+
+   ```bash
+   cd frontend
+   npm install
+   cp .env.local.example .env.local
+   npm run dev
+   ```
+
+   Buka http://localhost:3000.
+
+## Impor CSV untuk demo
+
+- Order (laporan marketplace): `backend/seed/sample_orders.csv` via halaman Order →
+  "Impor CSV", atau `POST /api/orders/import`. Order historis (default `completed`),
+  tanpa mengurangi stok, lalu segmen dihitung ulang otomatis.
+- Pelanggan: `POST /api/customers/import` (kolom `name,email,phone,address,channel`).
+- Produk: `POST /api/products/import` (kolom `sku,name,category_id,description,price,stock`).
+
+## Struktur
+
+```
+backend/
+├── main.py               # app FastAPI
+├── helpers.py            # koneksi DB + response standar
+├── metrics.py            # perhitungan metrik bersama (M3/M4)
+├── routers/              # customers (M1), products (M2), orders (M3), ai (M4)
+├── schema.sql            # 8 tabel + FK
+└── seed/                 # seed_generator.py, seed.sql, sample_orders.csv
+frontend/
+└── app/                  # dashboard, order, pelanggan, produk, segmentasi, analisis AI
+```

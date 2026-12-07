@@ -1,40 +1,27 @@
-import type { Metadata } from "next";
-import Link from "next/link";
+import type { Metadata, Viewport } from "next";
+import { Plus_Jakarta_Sans } from "next/font/google";
+import Shell from "./shell";
 import "./globals.css";
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-jakarta",
+});
 
 export const metadata: Metadata = {
   title: "SmartCommerce AI",
   description: "Online market solution — data, gap, tindakan",
 };
 
-const NAV = [
-  { href: "/", label: "Dashboard" },
-  { href: "/orders", label: "Order" },
-  { href: "/customers", label: "Pelanggan" },
-  { href: "/products", label: "Produk" },
-  { href: "/segmentation", label: "Segmentasi" },
-  { href: "/insights", label: "Analisis AI" },
-];
+export const viewport: Viewport = {
+  themeColor: "#312e81",
+};
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id">
+    <html lang="id" className={jakarta.variable}>
       <body>
-        <div className="layout">
-          <aside className="sidebar">
-            <h1>
-              Smart<span>Commerce</span> AI
-            </h1>
-            <nav>
-              {NAV.map((n) => (
-                <Link key={n.href} href={n.href}>
-                  {n.label}
-                </Link>
-              ))}
-            </nav>
-          </aside>
-          <main className="main">{children}</main>
-        </div>
+        <Shell>{children}</Shell>
       </body>
     </html>
   );

@@ -1,93 +1,226 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
+  PieChart as RePie, Pie, Cell,
+} from "recharts";
+import {
+  Wallet, ShoppingCart, TrendingUp, TrendingDown, UserRound, Sparkles,
+  ArrowRight, CircleDollarSign,
+} from "lucide-react";
+import { toast } from "sonner";
 import { api, rupiah } from "@/lib/api";
 
+const CH_COLOR: Record<string, string> = {
+  shopee: "var(--ch-shopee)", tokopedia: "var(--ch-tokopedia)",
+  lazada: "var(--ch-lazada)", manual: "var(--ch-manual)",
+};
+
+const LOOP = ["Data toko", "Hitung metrik", "Deteksi gap", "AI merekomendasikan", "Owner pilih", "AI buat konten", "Order baru"];
+
 export default function DashboardPage() {
+  const [days, setDays] = useState("30");
+  const [channel, setChannel] = useState("");
   const [summary, setSummary] = useState<any>(null);
+  const [trend, setTrend] = useState<any[]>([]);
+  const [byCh, setByCh] = useState<any[]>([]);
   const [top, setTop] = useState<any[]>([]);
-  const [byChannel, setByChannel] = useState<any[]>([]);
+  const [gapCount, setGapCount] = useState(0);
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    api("/analytics/summary").then(setSummary).catch((e) => setErr(String(e.message)));
-    api("/analytics/top-products?limit=5&days=30").then(setTop).catch(() => {});
-    api("/orders?limit=200").then((d: any) => {
-      const m: Record<string, number> = {};
-      for (const o of d.rows) {
-        if (o.status !== "completed") continue;
-        m[o.channel] = (m[o.channel] || 0) + Number(o.total);
-      }
-      setByChannel(Object.entries(m).map(([channel, revenue]) => ({ channel, revenue })));
-    }).catch(() => {});
-  }, []);
+    const q = `days=${days}${channel ? `&channel=${channel}` : ""}`;
+    api(`/analytics/summary?${q}`).then(setSummary).catch((e) => setErr(e.message));
+    api(`/analytics/revenue-trend?${q}`).then(setTrend).catch(() => {});
+    api(`/analytics/top-products?limit=5&days=${days === "all" ? 30 : days}`)
+      .then(setTop).catch(() => {});
+    if (!channel) {
+      api(`/analytics/by-channel?days=${days === "all" ? 30 : days}`).then(setByCh).catch(() => {});
+    } else {
+      setByCh([]);
+    }
+    api("/insights").then((d: any) => setGapCount(d?.gaps?.length || 0)).catch(() => {});
+  }, [days, channel]);
 
-  if (err) return <div className="error-box">{err}</div>;
-  if (!summary) return <p className="muted">Memuat…</p>;
+  const pct = (cur: number, prev: number) =>
+    prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
+
+  const hour = new Date().getHours();
+  const greet = hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 19 ? "Selamat sore" : "Selamat malam";
 
   return (
     <>
-      <h1 className="page-title">Dashboard</h1>
-      <p className="page-sub">Ringkasan kondisi toko — hanya order completed dihitung sebagai revenue.</p>
+      <div className="topbar">
+        <div>
+          <h1>{greet}, Owner</h1>
+          <div className="sub">
+            {summary
+              ? `Toko kamu mencatat ${rupiah(summary.revenue)} dari ${summary.orders_count} order selesai${channel ? ` di channel ${channel}` : ""}.`
+              : "Memuat ringkasan toko…"}
+          </div>
+        </div>
+        <div className="avatar">O</div>
+      </div>
 
-      <div className="grid cols-4">
-        <div className="card stat">
-          <div className="label">Revenue (completed)</div>
-          <div className="value">{rupiah(summary.revenue)}</div>
-          <div className="hint">{summary.period.from} — {summary.period.to}</div>
+      <div className="pillrow mb">
+        {["7", "30", "90", "all"].map((d) => (
+          <button key={d} className={`pill num ${days === d ? "on" : ""}`} onClick={() => setDays(d)}>
+            {d === "all" ? "Semua" : `${d} hari`}
+          </button>
+        ))}
+        <span style={{ width: 10 }} />
+        <button className={`pill ${!channel ? "on" : ""}`} onClick={() => setChannel("")}>Semua channel</button>
+        {["shopee", "tokopedia", "lazada", "manual"].map((c) => (
+          <button key={c} className={`pill ${channel === c ? "on" : ""}`} onClick={() => setChannel(c)}>
+            {c[0].toUpperCase() + c.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      {err && <div className="card" style={{ color: "var(--danger)" }}>{err}</div>}
+
+      {/* Stat cards */}
+      <div className="grid cols-4 stagger">
+        <StatCard label="Revenue" icon={<Wallet size={20} />} iconBg="#eef2ff" iconColor="#6366f1"
+          value={summary ? rupiah(summary.revenue) : "—"}
+          delta={summary ? pct(summary.revenue, summary.revenue_previous) : null} />
+        <StatCard label="Order selesai" icon={<ShoppingCart size={20} />} iconBg="#ecfdf5" iconColor="#059669"
+          value={summary?.orders_count ?? "—"} delta={null} />
+        <StatCard label="Nilai rata-rata" icon={<CircleDollarSign size={20} />} iconBg="#fff7ed" iconColor="#d97706"
+          value={summary ? rupiah(summary.avg_order_value) : "—"} delta={null} />
+        <StatCard label="Order dibatalkan" icon={<TrendingDown size={20} />} iconBg="#fef2f2" iconColor="#dc2626"
+          value={summary?.cancelled_count ?? "—"} delta={null} />
+      </div>
+
+      {/* Grafik */}
+      <div className="grid cols-8-4 mt">
+        <div className="card lift">
+          <h2 style={{ marginBottom: 14, fontWeight: 800, fontSize: 16 }}>Tren revenue harian</h2>
+          {trend.length ? (
+            <ResponsiveContainer width="100%" height={230}>
+              <AreaChart data={trend}>
+                <defs>
+                  <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#6366f1" stopOpacity={0.35} />
+                    <stop offset="100%" stopColor="#8b5cf6" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <XAxis dataKey="date" tick={{ fontSize: 10.5, fill: "#94a3b8" }}
+                  tickFormatter={(d: string) => d.slice(5)} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 10.5, fill: "#94a3b8" }} axisLine={false} tickLine={false}
+                  tickFormatter={(v: number): string => v >= 1000000 ? `${(v / 1e6).toFixed(1)}jt` : v >= 1000 ? `${Math.round(v / 1000)}rb` : String(v)} />
+                <Tooltip formatter={(v: any) => [rupiah(v), "Revenue"]} labelStyle={{ fontWeight: 700 }}
+                  contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12.5 }} />
+                <Area type="monotone" dataKey="revenue" stroke="#6366f1" strokeWidth={2.5}
+                  fill="url(#revGrad)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : <div className="skeleton" style={{ height: 230 }} />}
         </div>
-        <div className="card stat">
-          <div className="label">Order selesai</div>
-          <div className="value">{summary.orders_count}</div>
-          <div className="hint">dari total order di database</div>
-        </div>
-        <div className="card stat">
-          <div className="label">Pelanggan</div>
-          <div className="value">{summary.customers_count}</div>
-        </div>
-        <div className="card stat">
-          <div className="label">Produk</div>
-          <div className="value">{summary.products_count}</div>
+
+        <div className="card lift">
+          <h2 style={{ marginBottom: 6, fontWeight: 800, fontSize: 16 }}>Revenue per channel</h2>
+          {byCh.length ? (
+            <>
+              <ResponsiveContainer width="100%" height={150}>
+                <RePie>
+                  <Pie data={byCh} dataKey="revenue" nameKey="channel"
+                    innerRadius={40} outerRadius={62} paddingAngle={3} strokeWidth={0}>
+                    {byCh.map((c) => <Cell key={c.channel} fill={CH_COLOR[c.channel]} />)}
+                  </Pie>
+                </RePie>
+              </ResponsiveContainer>
+              {byCh.map((c) => (
+                <div key={c.channel} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 7, fontSize: 13 }}>
+                  <span className={`ch-channel ch-${c.channel}`}>{c.channel}</span>
+                  <span className="num" style={{ fontWeight: 700 }}>{rupiah(c.revenue)}</span>
+                  <span className="muted num" style={{ fontSize: 12.5 }}>{c.orders} order</span>
+                </div>
+              ))}
+            </>
+          ) : <div className="skeleton" style={{ height: 200 }} />}
         </div>
       </div>
 
-      <div className="grid cols-2">
-        <div className="card">
-          <h3 style={{ marginBottom: 10 }}>Produk terlaris (30 hari)</h3>
-          <table>
-            <thead>
-              <tr><th>Produk</th><th className="right">Terjual</th><th className="right">Revenue</th></tr>
-            </thead>
-            <tbody>
-              {top.map((t) => (
-                <tr key={t.product_id}>
-                  <td>{t.product_name}</td>
-                  <td className="right">{t.sold}</td>
-                  <td className="right">{rupiah(t.revenue)}</td>
-                </tr>
-              ))}
-              {top.length === 0 && <tr><td colSpan={3} className="muted">Belum ada data</td></tr>}
-            </tbody>
-          </table>
+      {/* Top produk + spotlight AI */}
+      <div className="grid cols-2 mt">
+        <div className="card lift">
+          <h2 style={{ marginBottom: 14, fontWeight: 800, fontSize: 16 }}>Produk terlaris</h2>
+          {top.map((t, i) => {
+            const max = top[0]?.sold || 1;
+            return (
+              <div key={t.product_id} style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 12 }}>
+                <div style={{
+                  width: 26, height: 26, borderRadius: 8, display: "grid", placeItems: "center",
+                  background: i === 0 ? "linear-gradient(135deg,#9c4a08,#a85409)" : "#f1f5f9",
+                  color: i === 0 ? "#fff" : "#4b5563", fontWeight: 800, fontSize: 12.5,
+                }}>{i + 1}</div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>{t.product_name}</div>
+                  <div style={{ height: 6, borderRadius: 99, background: "#f1f5f9", marginTop: 5 }}>
+                    <div style={{
+                      height: "100%", borderRadius: 99,
+                      width: `${(t.sold / max) * 100}%`,
+                      background: "linear-gradient(90deg,#6366f1,#8b5cf6)",
+                    }} />
+                  </div>
+                </div>
+                <div className="right">
+                  <div className="num" style={{ fontWeight: 800 }}>{t.sold} terjual</div>
+                  <div className="muted num" style={{ fontSize: 12.5 }}>{rupiah(t.revenue)}</div>
+                </div>
+              </div>
+            );
+          })}
+          {!top.length && <div className="skeleton sk-row" />}
         </div>
-        <div className="card">
-          <h3 style={{ marginBottom: 10 }}>Revenue per channel</h3>
-          <table>
-            <thead>
-              <tr><th>Channel</th><th className="right">Revenue</th></tr>
-            </thead>
-            <tbody>
-              {byChannel.map((c) => (
-                <tr key={c.channel}>
-                  <td><span className="badge blue">{c.channel}</span></td>
-                  <td className="right">{rupiah(c.revenue)}</td>
-                </tr>
-              ))}
-              {byChannel.length === 0 && <tr><td colSpan={2} className="muted">Belum ada data</td></tr>}
-            </tbody>
-          </table>
+
+        <div className="card lift" style={{
+          background: "linear-gradient(135deg,#1e1b4b,#4338ca)",
+          border: "none", color: "#fff", display: "flex", flexDirection: "column", gap: 12,
+        }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <div style={{ width: 42, height: 42, borderRadius: 13, background: "rgba(255,255,255,.16)", display: "grid", placeItems: "center" }}>
+              <Sparkles size={20} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 16 }}>AI menemukan {gapCount} gap di toko kamu</div>
+              <div style={{ fontSize: 12.5, opacity: 0.75 }}>Angka dihitung SQL dari data nyata — AI menjelaskan & merekomendasikan.</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "4px 0" }}>
+            {LOOP.map((s, i) => (
+              <span key={s} style={{
+                fontSize: 11, padding: "4px 9px", borderRadius: 99, fontWeight: 700,
+                background: i >= 2 && i <= 5 ? "var(--accent)" : "rgba(255,255,255,.14)",
+              }}>{s}</span>
+            ))}
+          </div>
+          <Link href="/insights" className="btn grad" style={{ textDecoration: "none", alignSelf: "flex-start" }}>
+            Lihat analisis AI <ArrowRight size={15} />
+          </Link>
         </div>
       </div>
     </>
+  );
+}
+
+function StatCard({ label, value, delta, icon, iconBg, iconColor }: any) {
+  return (
+    <div className="card lift stat">
+      <div className="icon" style={{ background: iconBg, color: iconColor }}>{icon}</div>
+      <div>
+        <div className="label">{label}</div>
+        <div className="value num">{value}</div>
+        {delta !== null && delta !== undefined && (
+          <div className={`delta ${delta >= 0 ? "up" : "down"}`}>
+            {delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+            {delta >= 0 ? "+" : ""}{delta}% vs periode sebelumnya
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
