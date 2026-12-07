@@ -4,7 +4,7 @@ Kontrak endpoint antar modul. Ditetapkan di Bagian 0: **nama endpoint dan bentuk
 
 Konvensi umum:
 
-- Base URL: `http://localhost:3000/api` (backend tunggal untuk semua modul).
+- Base URL: `http://localhost:8000/api` (satu backend FastAPI untuk semua modul).
 - Semua response dibungkus standar sukses / error:
 
 ```json
@@ -27,15 +27,20 @@ Konvensi umum:
 ```json
 {
   "success": true,
-  "data": [
-    {
-      "id": 1, "name": "Siti Aminah", "email": "siti@example.com",
-      "phone": "081234567890", "channel": "shopee", "created_at": "2026-11-02T10:00:00Z"
-    }
-  ],
-  "meta": { "page": 1, "limit": 20, "total": 50 }
+  "data": {
+    "rows": [
+      {
+        "id": 1, "name": "Siti Aminah", "email": "siti@example.com",
+        "phone": "081234567890", "channel": "shopee", "created_at": "2026-11-02T10:00:00Z",
+        "orders_count": 6, "total_spent": 1240000.00, "segments": ["aktif"]
+      }
+    ],
+    "meta": { "page": 1, "limit": 20, "total": 50 }
+  }
 }
 ```
+
+Diurutkan `total_spent DESC, id DESC` (pelanggan belanja terbesar dulu, terbaru duluan di antara yang sama).
 
 ### `GET /customers/{id}`
 
@@ -53,9 +58,14 @@ Konvensi umum:
 
 ### `POST /customers` / `PATCH /customers/{id}` / `DELETE /customers/{id}`
 
-Body (create/update): `{ "name", "email", "phone?", "address?", "channel?" }`. Return objek customer sama seperti `GET /customers/{id}`.
+Create (semua wajib): `{ "name", "email", "phone?", "address?", "channel?" }`.
+PATCH: sebagian field — hanya yang dikirim berubah. Field yang dikirim kosong
+(`""`/`null`) di-set NULL, jadi phone/address **bisa dikosongkan**; field yang
+tidak dikirim tidak disentuh.
+Email duplikat → 409 `DUPLICATE_EMAIL`. Hapus pelanggan yang punya order →
+409 `HAS_ORDERS`. Return objek customer sama seperti `GET /customers/{id}`.
 
-### `GET /customers/{id}/orders` — dipakai M4
+### `GET /customers/{id}/orders` — dipakai M4 (404 bila pelanggan tidak ada)
 
 ```json
 {
@@ -272,9 +282,10 @@ Backend menjalankan aturan gap dari data nyata (SQL), lalu hasilnya dikirim ke A
 }
 ```
 
-### `GET /insights` — riwayat hasil analisis
+### `GET /insights` — hasil analisis terakhir (persisten)
 
-Array `gaps` terakhir + `generated_at`.
+Membaca baris terakhir tabel `insight_runs` — bertahan setelah restart backend.
+`{"generated_at": "...", "gaps": [...]}`; kosong bila belum pernah ada analisis.
 
 ### `POST /marketing/generate` — alur 3 (RAG)
 
@@ -348,6 +359,7 @@ Backend mengambil data nyata dulu (produk M2, segmen M1, tren M3), menyusun prom
 | M3 | `POST /orders`, `PATCH /orders/{id}/status`, `GET /orders` | Frontend M3 |
 | M3 | `GET /analytics/summary`, `/top-products`, `/metrics` | M4 |
 | M4 | `POST /insights/analyze`, `GET /insights` | Frontend M4 |
+| publik | `GET /` (health), `POST /seed-demo` (muat data contoh) | Frontend |
 | M4 | `POST /marketing/generate`, `POST /campaigns`, `GET /campaigns` | Frontend M4 |
 
 Catatan: riwayat pembelian pelanggan berasal dari `orders` (M3); endpoint `/customers/{id}/orders` cukup membaca berdasarkan `orders.customer_id`.

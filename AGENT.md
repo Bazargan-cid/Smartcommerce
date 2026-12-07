@@ -11,16 +11,22 @@ Dokumen acuan utama: [`PRD.md`](./PRD.md) (kebutuhan produk) dan `API_CONTRACT.m
 - **Event**: ILMUCODE Jom Bina Hackathon, 1–8 Des 2026.
 - **Produk**: SmartCommerce AI — aplikasi toko online dengan AI yang membaca data nyata, mendeteksi gap bisnis, dan membantu owner membuat kampanye (konsep SLM + RAG).
 - **Tim**: 4 member dengan modul masing-masing (lihat §3).
-- **Kondisi repo saat ini**: masih skeleton (`backend/frontend/` kosong). Pekerjaan pertama adalah Bagian 0 (lihat §6).
+- **Kondisi repo**: aplikasi full-stack sudah jalan — FastAPI + MySQL di `backend/`,
+  Next.js 16 (App Router, TypeScript) di `frontend/`. Deploy publik: Railway (backend)
+  + Vercel (frontend). Pekerjaan lanjutan: polish + fitur dari daftar backlog.
 
 ## 2. Tech Stack
 
 | Lapisan | Teknologi |
 |---------|-----------|
-| Frontend | React |
-| Backend | REST API, satu aplikasi terintegrasi |
-| Database | MySQL — 8 tabel dengan foreign key (lihat PRD §6) |
-| AI | API model AI eksternal, dipanggil dari backend (M4) |
+| Frontend | Next.js 16 (App Router, TypeScript, Turbopack, cacheComponents) di `frontend/` |
+| Backend | FastAPI + pymysql di `backend/`, port 8000 |
+| Database | MySQL — 9 tabel (8 core + `insight_runs`) dengan foreign key (lihat PRD §6) |
+| AI | API model AI eksternal (OpenAI-compatible), dipanggil dari backend (M4) |
+| Deploy | Railway (backend, Dockerfile) + Vercel (frontend) |
+
+Catatan frontend: Next.js versi ini berbeda dari pengetahuan umum — baca
+`frontend/node_modules/next/dist/docs/` sebelum menulis kode Next bila ragu.
 
 ## 3. Kepemilikan Modul (jangan menyeberang tanpa koordinasi)
 
