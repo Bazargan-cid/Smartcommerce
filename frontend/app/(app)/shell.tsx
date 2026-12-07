@@ -11,7 +11,7 @@ import { Toaster } from "sonner";
 import { getToken, clearToken } from "@/lib/auth";
 
 const NAV = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/customers", label: "Pelanggan", icon: Users },
   { href: "/products", label: "Produk", icon: Package },
   { href: "/orders", label: "Order", icon: ShoppingCart },

@@ -20,6 +20,33 @@ Konvensi umum:
 
 ---
 
+## Auth — register + login (multi-user, data per-owner)
+
+### `POST /api/auth/register` — publik
+
+```json
+// request
+{ "name": "Putri", "email": "putri@toko.com", "password": "rahasia123", "name_toko": "Toko Hijab Putri" }
+// response — auto-login
+{ "success": true, "data": { "token": "eyJ...", "user": { "id": 3, "name": "Putri", "email": "putri@toko.com", "role": "owner", "name_toko": "Toko Hijab Putri" } } }
+```
+
+Validasi: email format, password min 6 karakter. Email terpakai → 409 `EMAIL_TAKEN`.
+Toko baru **mulai kosong** — semua data bisnis di-scope `owner_id`.
+
+### `POST /api/auth/login` — publik
+Pesan gagal generik; 5 percobaan gagal / 5 menit → 429.
+
+### `GET /api/auth/me`
+Data user + `name_toko` (untuk sapaan dashboard).
+
+### `POST /api/seed-demo` — butuh login
+Muat data contoh (6 produk, 5 pelanggan, 16 order) **hanya untuk toko milik pemanggil**.
+
+**Scoping:** semua endpoint customers/products/orders/analytics/insights/campaigns
+hanya membaca/menulis data milik user login (`owner_id`). User A tidak bisa melihat
+data user B.
+
 ## Member 1 — Customers
 
 ### `GET /customers?q=<search>&page=1&limit=20`

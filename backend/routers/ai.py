@@ -18,11 +18,12 @@ import re
 from datetime import datetime
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from helpers import db, ok, fail
 from metrics import compute_metrics, THRESHOLDS
+from routers.auth import get_current_user
 
 router = APIRouter(tags=["ai"])
 
@@ -30,24 +31,24 @@ AI_API_KEY = os.getenv("AI_API_KEY", "")
 AI_BASE_URL = os.getenv("AI_BASE_URL", "")
 AI_MODEL = os.getenv("AI_MODEL", "")
 
-def _save_insights(payload: dict):
+def _save_insights(payload: dict, owner: int):
     """Simpan hasil analisis ke tabel insight_runs (bertahan setelah restart)."""
     try:
         with db() as conn:
             with conn.cursor() as cur:
-                cur.execute("INSERT INTO insight_runs (payload) VALUES (%s)",
-                            (json.dumps(payload, default=str),))
+                cur.execute("INSERT INTO insight_runs (payload, owner_id) VALUES (%s, %s)",
+                            (json.dumps(payload, default=str), owner))
     except Exception as e:
         print(f"[insights] gagal simpan ke DB: {e}")
 
 
-def _load_insights() -> dict | None:
-    """Ambil hasil analisis terakhir dari DB."""
+def _load_insights(owner: int) -> dict | None:
+    """Ambil hasil analisis terakhir milik owner ini dari DB."""
     try:
         with db() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT payload, created_at FROM insight_runs "
-                            "ORDER BY id DESC LIMIT 1")
+                            "WHERE owner_id = %s ORDER BY id DESC LIMIT 1", (owner,))
                 row = cur.fetchone()
                 if row:
                     data = json.loads(row["payload"]) if isinstance(row["payload"], str)                         else row["payload"]
@@ -174,14 +175,15 @@ async def call_ai(prompt: str, gap_type: str = "") -> tuple[str, str]:
 # ---------- Deteksi gap (alur 0) ----------
 
 @router.post("/insights/analyze")
-async def analyze_insights(days: int = THRESHOLDS["days"]):
+async def analyze_insights(days: int = THRESHOLDS["days"],
+                           user: dict = Depends(get_current_user)):
     """Backend menjalankan aturan gap dari data nyata (SQL), lalu semua gap
     dijelaskan AI secara paralel. AI tidak menghitung angka."""
     t = THRESHOLDS
 
     with db() as conn:
         with conn.cursor() as cur:
-            m = compute_metrics(cur, days)
+            m = compute_metrics(cur, days, user["id"])
 
     gaps = []
 
@@ -257,14 +259,14 @@ async def analyze_insights(days: int = THRESHOLDS["days"]):
         await asyncio.gather(*(explain(g) for g in gaps))
 
     result = {"generated_at": datetime.now().isoformat(), "gaps": gaps}
-    _save_insights(result)
+    _save_insights(result, user["id"])
     return ok(result)
 
 
 @router.get("/insights")
-def latest_insights():
-    """Hasil analisis terakhir dari database — bertahan setelah restart."""
-    data = _load_insights()
+def latest_insights(user: dict = Depends(get_current_user)):
+    """Hasil analisis terakhir milik toko ini — bertahan setelah restart."""
+    data = _load_insights(user["id"])
     if data is None:
         return ok({"generated_at": None, "gaps": []})
     return ok(data)
@@ -292,15 +294,17 @@ class CampaignIn(BaseModel):
 
 
 @router.post("/marketing/generate")
-async def marketing_generate(body: GenerateIn):
+async def marketing_generate(body: GenerateIn,
+                             user: dict = Depends(get_current_user)):
     """RAG: ambil data nyata dulu (SQL), susun prompt, baru panggil AI.
     Konteks memuat kebiasaan beli segmen (rata-rata order, belanja, produk favorit)."""
     context = {}
     with db() as conn:
         with conn.cursor() as cur:
             if body.product_id:
-                cur.execute("SELECT name, price, stock FROM products WHERE id=%s",
-                            (body.product_id,))
+                cur.execute("SELECT name, price, stock FROM products "
+                            "WHERE id=%s AND owner_id=%s",
+                            (body.product_id, user["id"]))
                 context["product"] = cur.fetchone()
             if body.segment_id:
                 cur.execute(
@@ -338,8 +342,9 @@ async def marketing_generate(body: GenerateIn):
                 "SELECT p.name FROM order_items oi "
                 "JOIN orders o ON o.id = oi.order_id AND o.status='completed' "
                 "JOIN products p ON p.id = oi.product_id "
-                "WHERE o.created_at >= NOW() - INTERVAL 30 DAY "
-                "GROUP BY p.id ORDER BY SUM(oi.quantity) DESC LIMIT 1")
+                "WHERE o.created_at >= NOW() - INTERVAL 30 DAY AND o.owner_id = %s "
+                "GROUP BY p.id ORDER BY SUM(oi.quantity) DESC LIMIT 1",
+                (user["id"],))
             best = cur.fetchone()
             context["trend"] = {"best_seller_30d": best["name"] if best else None}
 
@@ -400,14 +405,14 @@ async def marketing_generate(body: GenerateIn):
 
 
 @router.post("/campaigns")
-def save_campaign(body: CampaignIn):
+def save_campaign(body: CampaignIn, user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO campaigns (name, goal, segment_id, product_id, channel, tone, "
-                "insight_note) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                "insight_note, owner_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
                 (body.name, body.goal, body.segment_id, body.product_id, body.channel,
-                 body.tone, body.insight_note))
+                 body.tone, body.insight_note, user["id"]))
             campaign_id = cur.lastrowid
             cur.execute(
                 "INSERT INTO campaign_contents (campaign_id, content) VALUES (%s,%s)",
@@ -416,7 +421,7 @@ def save_campaign(body: CampaignIn):
 
 
 @router.get("/campaigns")
-def list_campaigns():
+def list_campaigns(user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -425,6 +430,6 @@ def list_campaigns():
                 "FROM campaigns c "
                 "LEFT JOIN customer_segments s ON s.id = c.segment_id "
                 "LEFT JOIN campaign_contents cc ON cc.campaign_id = c.id "
-                "ORDER BY c.created_at DESC")
+                "WHERE c.owner_id = %s ORDER BY c.created_at DESC", (user["id"],))
             rows = cur.fetchall()
     return ok(rows)

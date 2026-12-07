@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Sparkles, Eye, EyeOff, LogIn, RefreshCw } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
@@ -17,7 +18,7 @@ export default function LoginPage() {
   // sudah punya token -> langsung ke dashboard
   useEffect(() => {
     try {
-      if (localStorage.getItem("smartcommerce_token")) router.replace("/");
+      if (localStorage.getItem("smartcommerce_token")) router.replace("/dashboard");
     } catch { /* abaikan */ }
   }, [router]);
 
@@ -34,7 +35,7 @@ export default function LoginPage() {
       const body = await res.json().catch(() => ({}));
       if (res.ok && body.success) {
         try { localStorage.setItem("smartcommerce_token", body.data.token); } catch { /* private mode */ }
-        router.replace("/");
+        router.replace("/dashboard");
       } else {
         setErr(body?.detail?.error?.message || body?.error?.message || "Email atau password salah");
       }
@@ -113,8 +114,11 @@ export default function LoginPage() {
         </button>
       </form>
 
-      <div className="muted" style={{ fontSize: 12, textAlign: "center", marginTop: 16 }}>
-        Akun demo diatur oleh admin server (DEMO_USER_EMAIL).
+      <div style={{ fontSize: 13, textAlign: "center", marginTop: 16 }}>
+        Belum punya akun? <Link href="/signup" style={{ color: "var(--grad-1)", fontWeight: 700 }}>Daftar gratis</Link>
+      </div>
+      <div className="muted" style={{ fontSize: 12, textAlign: "center", marginTop: 8 }}>
+        Mau lihat dulu? Coba <b>toko demo</b> dari halaman depan.
       </div>
     </div>
   );

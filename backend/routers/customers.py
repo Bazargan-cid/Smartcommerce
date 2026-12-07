@@ -8,12 +8,13 @@ import io
 import re
 
 import pymysql.err
-from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from pydantic import BaseModel
 from typing import Optional
 
 from helpers import db, ok, fail
 from metrics import recalc_segments
+from routers.auth import get_current_user
 
 router = APIRouter(tags=["customers"])
 
@@ -41,15 +42,17 @@ def _dup(e: pymysql.err.IntegrityError):
 
 
 @router.get("/customers")
-def list_customers(q: str = "", page: int = 1, limit: int = 20):
+def list_customers(q: str = "", page: int = 1, limit: int = 20,
+                   user: dict = Depends(get_current_user)):
     limit = min(limit, 100)
     offset = (page - 1) * limit
     like = f"%{q}%"
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT COUNT(*) AS n FROM customers WHERE name LIKE %s OR email LIKE %s",
-                (like, like))
+                "SELECT COUNT(*) AS n FROM customers "
+                "WHERE (name LIKE %s OR email LIKE %s) AND owner_id = %s",
+                (like, like, user["id"]))
             total = cur.fetchone()["n"]
             cur.execute(
                 "SELECT c.id, c.name, c.email, c.phone, c.channel, c.created_at, "
@@ -64,9 +67,9 @@ def list_customers(q: str = "", page: int = 1, limit: int = 20):
                 "           FROM customer_segment_map m "
                 "           JOIN customer_segments s ON s.id = m.segment_id "
                 "           GROUP BY m.customer_id) seg ON seg.customer_id = c.id "
-                "WHERE c.name LIKE %s OR c.email LIKE %s "
+                "WHERE (c.name LIKE %s OR c.email LIKE %s) AND c.owner_id = %s "
                 "ORDER BY total_spent DESC, c.id DESC LIMIT %s OFFSET %s",
-                (like, like, limit, offset))
+                (like, like, user["id"], limit, offset))
             rows = cur.fetchall()
     for r in rows:
         r["segments"] = [s for s in (r.pop("segments") or "").split(",") if s]
@@ -75,10 +78,11 @@ def list_customers(q: str = "", page: int = 1, limit: int = 20):
 
 
 @router.get("/customers/{customer_id}")
-def get_customer(customer_id: int):
+def get_customer(customer_id: int, user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM customers WHERE id = %s", (customer_id,))
+            cur.execute("SELECT * FROM customers WHERE id = %s AND owner_id = %s",
+                        (customer_id, user["id"]))
             c = cur.fetchone()
             if not c:
                 raise HTTPException(404, detail=fail("NOT_FOUND", "Pelanggan tidak ditemukan"))
@@ -91,7 +95,7 @@ def get_customer(customer_id: int):
 
 
 @router.post("/customers")
-def create_customer(body: CustomerIn):
+def create_customer(body: CustomerIn, user: dict = Depends(get_current_user)):
     _validate(body)
     if not body.name or not body.email:
         raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Nama dan email wajib"))
@@ -99,10 +103,10 @@ def create_customer(body: CustomerIn):
         with db() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO customers (name, email, phone, address, channel) "
-                    "VALUES (%s, %s, %s, %s, %s)",
+                    "INSERT INTO customers (name, email, phone, address, channel, owner_id) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
                     (body.name.strip(), body.email.strip(), body.phone, body.address,
-                     body.channel or "manual"))
+                     body.channel or "manual", user["id"]))
                 cid = cur.lastrowid
     except pymysql.err.IntegrityError:
         raise _dup(None)
@@ -110,7 +114,8 @@ def create_customer(body: CustomerIn):
 
 
 @router.patch("/customers/{customer_id}")
-def update_customer(customer_id: int, body: CustomerIn):
+def update_customer(customer_id: int, body: CustomerIn,
+                    user: dict = Depends(get_current_user)):
     """PATCH sebagian field — hanya field yang dikirim yang diubah.
     Field yang dikirim kosong ("" / None) di-set NULL (bisa mengosongkan
     phone/address); field yang tidak dikirim sama sekali tidak disentuh."""
@@ -124,10 +129,11 @@ def update_customer(customer_id: int, body: CustomerIn):
     try:
         with db() as conn:
             with conn.cursor() as cur:
-                cur.execute(f"UPDATE customers SET {sets} WHERE id=%s",
-                            (*fields.values(), customer_id))
+                cur.execute(f"UPDATE customers SET {sets} WHERE id=%s AND owner_id=%s",
+                            (*fields.values(), customer_id, user["id"]))
                 if cur.rowcount == 0:
-                    cur.execute("SELECT id FROM customers WHERE id=%s", (customer_id,))
+                    cur.execute("SELECT id FROM customers WHERE id=%s AND owner_id=%s",
+                                (customer_id, user["id"]))
                     if not cur.fetchone():
                         raise HTTPException(404, detail=fail(
                             "NOT_FOUND", "Pelanggan tidak ditemukan"))
@@ -137,33 +143,36 @@ def update_customer(customer_id: int, body: CustomerIn):
 
 
 @router.delete("/customers/{customer_id}")
-def delete_customer(customer_id: int):
+def delete_customer(customer_id: int, user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS n FROM orders WHERE customer_id=%s",
-                        (customer_id,))
+            cur.execute("SELECT COUNT(*) AS n FROM orders WHERE customer_id=%s "
+                        "AND owner_id=%s", (customer_id, user["id"]))
             if cur.fetchone()["n"] > 0:
                 raise HTTPException(409, detail=fail(
                     "HAS_ORDERS", "Pelanggan punya riwayat order — tidak bisa dihapus"))
-            cur.execute("DELETE FROM customers WHERE id=%s", (customer_id,))
+            cur.execute("DELETE FROM customers WHERE id=%s AND owner_id=%s",
+                        (customer_id, user["id"]))
             if cur.rowcount == 0:
                 raise HTTPException(404, detail=fail("NOT_FOUND", "Pelanggan tidak ditemukan"))
     return ok({"deleted": customer_id})
 
 
 @router.get("/customers/{customer_id}/orders")
-def customer_orders(customer_id: int):
+def customer_orders(customer_id: int, user: dict = Depends(get_current_user)):
     """Riwayat pembelian — baca orders berdasarkan customer_id (dipakai M4)."""
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id FROM customers WHERE id = %s", (customer_id,))
+            cur.execute("SELECT id FROM customers WHERE id = %s AND owner_id = %s",
+                        (customer_id, user["id"]))
             if not cur.fetchone():
                 raise HTTPException(404, detail=fail(
                     "NOT_FOUND", "Pelanggan tidak ditemukan"))
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT id, channel, status, total, created_at FROM orders "
-                "WHERE customer_id=%s ORDER BY created_at DESC", (customer_id,))
+                "WHERE customer_id=%s AND owner_id=%s ORDER BY created_at DESC",
+                (customer_id, user["id"]))
             orders = cur.fetchall()
             for o in orders:
                 cur.execute(
@@ -175,20 +184,22 @@ def customer_orders(customer_id: int):
 
 
 @router.get("/segments")
-def list_segments():
+def list_segments(user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT s.id, s.name, s.description, COUNT(m.customer_id) AS customers_count "
                 "FROM customer_segments s "
-                "LEFT JOIN customer_segment_map m ON m.segment_id = s.id "
-                "GROUP BY s.id ORDER BY s.id")
+                "LEFT JOIN customer_segment_map m "
+                "  ON m.segment_id = s.id "
+                "  AND m.customer_id IN (SELECT id FROM customers WHERE owner_id = %s) "
+                "GROUP BY s.id ORDER BY s.id", (user["id"],))
             rows = cur.fetchall()
     return ok(rows)
 
 
 @router.get("/segments/{segment_id}/customers")
-def segment_customers(segment_id: int):
+def segment_customers(segment_id: int, user: dict = Depends(get_current_user)):
     """Daftar pelanggan dalam segmen — dipakai M4 untuk target kampanye."""
     with db() as conn:
         with conn.cursor() as cur:
@@ -205,22 +216,24 @@ def segment_customers(segment_id: int):
                 "LEFT JOIN (SELECT customer_id, COUNT(*) AS orders_count, SUM(total) AS total_spent "
                 "           FROM orders WHERE status='completed' GROUP BY customer_id) o "
                 "  ON o.customer_id = c.id "
-                "WHERE m.segment_id=%s ORDER BY total_spent DESC", (segment_id,))
+                "WHERE m.segment_id=%s AND c.owner_id=%s ORDER BY total_spent DESC",
+                (segment_id, user["id"]))
             rows = cur.fetchall()
     return ok({"segment": seg, "customers": rows})
 
 
 @router.post("/segments/recalculate")
-def recalculate_segments_route():
+def recalculate_segments_route(user: dict = Depends(get_current_user)):
     """Alur 4: hitung ulang segmen semua pelanggan dari riwayat order."""
     with db() as conn:
         with conn.cursor() as cur:
-            assigned = recalc_segments(cur)
+            assigned = recalc_segments(cur, user["id"])
     return ok({"assigned": assigned})
 
 
 @router.post("/customers/import")
-async def import_customers(file: UploadFile = File(...)):
+async def import_customers(file: UploadFile = File(...),
+                           user: dict = Depends(get_current_user)):
     """Impor CSV pelanggan: kolom name,email,phone,address,channel."""
     raw = (await file.read()).decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(raw))
@@ -234,11 +247,11 @@ async def import_customers(file: UploadFile = File(...)):
                     continue
                 try:
                     cur.execute(
-                        "INSERT INTO customers (name, email, phone, address, channel) "
-                        "VALUES (%s,%s,%s,%s,%s)",
+                        "INSERT INTO customers (name, email, phone, address, channel, "
+                        "owner_id) VALUES (%s,%s,%s,%s,%s,%s)",
                         (name, email, (row.get("phone") or "").strip() or None,
                          (row.get("address") or "").strip() or None,
-                         (row.get("channel") or "manual").strip()))
+                         (row.get("channel") or "manual").strip(), user["id"]))
                     imported += 1
                 except pymysql.err.IntegrityError:
                     errors.append({"row": i, "message": "email sudah terdaftar"})

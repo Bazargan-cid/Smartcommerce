@@ -48,6 +48,13 @@ Dokumen: [`PRD.md`](./PRD.md) (kebutuhan), [`AGENT.md`](./AGENT.md) (konvensi),
    `NEXT_PUBLIC_API_URL` hanya perlu diisi saat deploy (mis. di Vercel, diarahkan ke
    URL publik backend); semua file `.env*` di-gitignore, jadi tidak di-commit.
 
+## Multi-user: sign up & login
+
+Buka situs → landing page menjelaskan manfaat → **Daftar gratis** (toko baru mulai
+kosong) atau **Coba demo** (`owner@smartcommerce.test` / `demo123`, data contoh siap).
+Setiap akun = toko sendiri (data terpisah per user). Toko baru bisa memuat data contoh
+dari dashboard ("Muat data contoh") untuk melihat semua fitur bekerja.
+
 ## Impor CSV untuk demo
 
 - Order (laporan marketplace): `backend/seed/sample_orders.csv` via halaman Order →

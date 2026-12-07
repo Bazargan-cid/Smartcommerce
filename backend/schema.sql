@@ -46,14 +46,15 @@ CREATE TABLE customer_segment_map (
 
 CREATE TABLE product_categories (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(100) NOT NULL UNIQUE,
-  description VARCHAR(255)
+  name VARCHAR(100) NOT NULL,
+  description VARCHAR(255),
+  owner_id INT NULL
 );
 
 CREATE TABLE products (
   id INT AUTO_INCREMENT PRIMARY KEY,
   category_id INT,
-  sku VARCHAR(50) NOT NULL UNIQUE,
+  sku VARCHAR(50) NOT NULL,
   name VARCHAR(150) NOT NULL,
   description TEXT,
   price DECIMAL(12,2) NOT NULL,

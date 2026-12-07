@@ -114,7 +114,10 @@ export default function InsightsPage() {
             <circle cx="92" cy="46" r="6" fill="#059669" />
           </svg>
           <div style={{ fontWeight: 800, fontSize: 16, color: "var(--ok)" }}>Toko sehat, tidak ada gap</div>
-          <div className="muted" style={{ fontSize: 13 }}>Semua metrik dalam batas wajar. Jalankan analisis lagi nanti.</div>
+          <div className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
+            Semua metrik dalam batas wajar. Jalankan analisis lagi setelah ada order baru —
+            atau buat order pertama di halaman <b>Order</b> bila tokomu masih kosong.
+          </div>
         </div>
       )}
 

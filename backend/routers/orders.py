@@ -13,12 +13,13 @@ import io
 from datetime import datetime
 
 import pymysql
-from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from pydantic import BaseModel
 
 from helpers import db, ok, fail
 from metrics import (compute_metrics, recalc_segments, analytics_summary_data,
                      by_channel_data, revenue_trend_data)
+from routers.auth import get_current_user
 
 router = APIRouter(tags=["orders"])
 
@@ -49,7 +50,7 @@ class StatusIn(BaseModel):
 
 
 @router.post("/orders")
-def create_order(body: OrderIn):
+def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     if body.channel not in VALID_CHANNELS:
         raise HTTPException(400, detail=fail(
             "VALIDATION_ERROR", f"Channel '{body.channel}' tidak sah "
@@ -64,7 +65,8 @@ def create_order(body: OrderIn):
 
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id FROM customers WHERE id=%s", (body.customer_id,))
+            cur.execute("SELECT id FROM customers WHERE id=%s AND owner_id=%s",
+                    (body.customer_id, user["id"]))
             if not cur.fetchone():
                 raise HTTPException(404, detail=fail("NOT_FOUND", "Pelanggan tidak ditemukan"))
             if not merged:
@@ -76,7 +78,7 @@ def create_order(body: OrderIn):
             for pid, qty in merged.items():
                 cur.execute(
                     "SELECT id, name, stock, price, is_active FROM products "
-                    "WHERE id=%s FOR UPDATE", (pid,))
+                    "WHERE id=%s AND owner_id=%s FOR UPDATE", (pid, user["id"]))
                 p = cur.fetchone()
                 if not p:
                     raise HTTPException(404, detail=fail(
@@ -89,9 +91,9 @@ def create_order(body: OrderIn):
 
             # satu transaksi: order + items + pengurangan stok
             cur.execute(
-                "INSERT INTO orders (customer_id, channel, status, total) "
-                "VALUES (%s, %s, 'pending', %s)",
-                (body.customer_id, body.channel, total))
+                "INSERT INTO orders (customer_id, channel, status, total, owner_id) "
+                "VALUES (%s, %s, 'pending', %s, %s)",
+                (body.customer_id, body.channel, total, user["id"]))
             order_id = cur.lastrowid
             for c in checked:
                 cur.execute(
@@ -113,7 +115,8 @@ def create_order(body: OrderIn):
 
 @router.get("/orders")
 def list_orders(status: str = "", channel: str = "", customer_id: int | None = None,
-                page: int = 1, limit: int = 20):
+                page: int = 1, limit: int = 20,
+                user: dict = Depends(get_current_user)):
     limit = min(limit, 100)
     offset = (page - 1) * limit
     where, args = ["1=1"], []
@@ -126,26 +129,30 @@ def list_orders(status: str = "", channel: str = "", customer_id: int | None = N
     wsql = " AND ".join(where)
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute(f"SELECT COUNT(*) AS n FROM orders o WHERE {wsql}", args)
+            cur.execute(f"SELECT COUNT(*) AS n FROM orders o WHERE {wsql} "
+                    f"AND o.owner_id = %s", args + [user["id"]])
             total = cur.fetchone()["n"]
             cur.execute(
                 f"SELECT o.id, o.customer_id, c.name AS customer_name, o.channel, "
                 f"o.status, o.total, o.created_at FROM orders o "
                 f"JOIN customers c ON c.id = o.customer_id WHERE {wsql} "
-                f"ORDER BY o.created_at DESC, o.id DESC LIMIT %s OFFSET %s",
-                args + [limit, offset])
+                f"AND o.owner_id = %s ORDER BY o.created_at DESC, o.id DESC "
+                f"LIMIT %s OFFSET %s",
+                args + [user["id"], limit, offset])
             rows = cur.fetchall()
     return ok({"rows": rows, "meta": {"page": page, "limit": limit, "total": total}})
 
 
 @router.patch("/orders/{order_id}/status")
-def update_status(order_id: int, body: StatusIn):
+def update_status(order_id: int, body: StatusIn,
+                  user: dict = Depends(get_current_user)):
     new_status = body.status
     if new_status not in VALID_STATUSES:
         raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Status tidak dikenal"))
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT status FROM orders WHERE id=%s FOR UPDATE", (order_id,))
+            cur.execute("SELECT status FROM orders WHERE id=%s AND owner_id=%s "
+                    "FOR UPDATE", (order_id, user["id"]))
             o = cur.fetchone()
             if not o:
                 raise HTTPException(404, detail=fail("NOT_FOUND", "Order tidak ditemukan"))
@@ -153,7 +160,8 @@ def update_status(order_id: int, body: StatusIn):
                 raise HTTPException(400, detail=fail(
                     "INVALID_TRANSITION",
                     f"Tidak bisa pindah dari {o['status']} ke {new_status}"))
-            cur.execute("UPDATE orders SET status=%s WHERE id=%s", (new_status, order_id))
+            cur.execute("UPDATE orders SET status=%s WHERE id=%s AND owner_id=%s",
+                            (new_status, order_id, user["id"]))
             # cancelled = kembalikan stok lewat tabel products (M2)
             if new_status == "cancelled":
                 cur.execute(
@@ -163,7 +171,8 @@ def update_status(order_id: int, body: StatusIn):
 
 
 @router.post("/orders/import")
-async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False):
+async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False,
+                        user: dict = Depends(get_current_user)):
     """Impor CSV laporan marketplace (order historis).
 
     Kolom: order_ref, customer_id, channel, status, created_at, product_id, quantity.
@@ -214,23 +223,24 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
 
                 conn.begin()
                 with conn.cursor() as cur:
-                    cur.execute("SELECT id FROM customers WHERE id=%s", (cust,))
+                    cur.execute("SELECT id FROM customers WHERE id=%s AND owner_id=%s",
+                                (cust, user["id"]))
                     if not cur.fetchone():
                         raise ValueError(f"customer_id {cust} tidak ada (baris {line})")
                     total = 0
                     items = []
                     for pid, qty in merged.items():
-                        cur.execute("SELECT id, name, stock, price FROM products WHERE id=%s",
-                                    (pid,))
+                        cur.execute("SELECT id, name, stock, price FROM products "
+                                    "WHERE id=%s AND owner_id=%s", (pid, user["id"]))
                         p = cur.fetchone()
                         if not p:
                             raise ValueError(f"product_id {pid} tidak ada (baris {line})")
                         total += p["price"] * qty
                         items.append((pid, qty, p["price"], p["name"], p["stock"]))
                     cur.execute(
-                        "INSERT INTO orders (customer_id, channel, status, total, created_at) "
-                        "VALUES (%s,%s,%s,%s,%s)",
-                        (cust, channel, status, total, created or datetime.now()))
+                        "INSERT INTO orders (customer_id, channel, status, total, created_at, "
+                        "owner_id) VALUES (%s,%s,%s,%s,%s,%s)",
+                        (cust, channel, status, total, created or datetime.now(), user["id"]))
                     oid = cur.lastrowid
                     for pid, qty, price, name, stock in items:
                         if adjust_stock and stock < qty:
@@ -254,7 +264,7 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
                 errors.append({"row": line, "message": "gagal simpan ke database"})
         # hitung ulang segmen setelah impor
         with conn.cursor() as cur:
-            assigned = recalc_segments(cur)
+            assigned = recalc_segments(cur, user["id"])
 
     return ok({"imported": imported, "items": total_items,
                "failed": len(errors), "errors": errors[:20],
@@ -264,7 +274,8 @@ async def import_orders(file: UploadFile = File(...), adjust_stock: bool = False
 # ---------- Analytics (dipakai M4 dan frontend) ----------
 
 @router.get("/analytics/summary")
-def analytics_summary(days: str = "30", channel: str = ""):
+def analytics_summary(days: str = "30", channel: str = "",
+                       user: dict = Depends(get_current_user)):
     """Ringkasan dashboard. days: 7/30/90/all; channel kosong = semua.
     revenue_previous = periode sebelumnya dengan panjang sama."""
     if days not in ("7", "30", "90", "all"):
@@ -274,31 +285,34 @@ def analytics_summary(days: str = "30", channel: str = ""):
         raise HTTPException(400, detail=fail("VALIDATION_ERROR", "channel tidak sah"))
     with db() as conn:
         with conn.cursor() as cur:
-            data = analytics_summary_data(cur, days, channel or None)
+            data = analytics_summary_data(cur, days, channel or None, user["id"])
     return ok(data)
 
 
 @router.get("/analytics/by-channel")
-def analytics_by_channel(days: int = 30):
+def analytics_by_channel(days: int = 30,
+                         user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor() as cur:
-            rows = by_channel_data(cur, days)
+            rows = by_channel_data(cur, days, user["id"])
     return ok(rows)
 
 
 @router.get("/analytics/revenue-trend")
-def analytics_revenue_trend(days: int = 30, channel: str = ""):
+def analytics_revenue_trend(days: int = 30, channel: str = "",
+                               user: dict = Depends(get_current_user)):
     """Revenue harian; tanggal kosong diisi 0."""
     if channel and channel not in VALID_CHANNELS:
         raise HTTPException(400, detail=fail("VALIDATION_ERROR", "channel tidak sah"))
     with db() as conn:
         with conn.cursor() as cur:
-            rows = revenue_trend_data(cur, days, channel or None)
+            rows = revenue_trend_data(cur, days, channel or None, user["id"])
     return ok(rows)
 
 
 @router.get("/analytics/top-products")
-def top_products(limit: int = 5, days: int = 30):
+def top_products(limit: int = 5, days: int = 30,
+                 user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -307,9 +321,9 @@ def top_products(limit: int = 5, days: int = 30):
                 "FROM order_items oi "
                 "JOIN orders o ON o.id = oi.order_id AND o.status='completed' "
                 "JOIN products p ON p.id = oi.product_id "
-                "WHERE o.created_at >= NOW() - INTERVAL %s DAY "
+                "WHERE o.created_at >= NOW() - INTERVAL %s DAY AND o.owner_id = %s "
                 "GROUP BY oi.product_id, p.name ORDER BY sold DESC LIMIT %s",
-                (days, min(limit, 50)))
+                (days, user["id"], min(limit, 50)))
             rows = cur.fetchall()
     for r in rows:
         r["sold"], r["revenue"] = int(r["sold"]), float(r["revenue"])
@@ -317,9 +331,9 @@ def top_products(limit: int = 5, days: int = 30):
 
 
 @router.get("/analytics/metrics")
-def analytics_metrics(days: int = 30):
+def analytics_metrics(days: int = 30, user: dict = Depends(get_current_user)):
     """Metrik untuk deteksi gap (dipakai M4) — memakai metrics.py bersama."""
     with db() as conn:
         with conn.cursor() as cur:
-            m = compute_metrics(cur, days)
+            m = compute_metrics(cur, days, user["id"])
     return ok(m)

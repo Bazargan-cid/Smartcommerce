@@ -3,6 +3,7 @@
 Modul: customers (M1), products (M2), orders+analytics (M3), AI engine (M4).
 Semua angka dihitung SQL; AI hanya menjelaskan dan merekomendasikan.
 Saat start di environment baru (mis. Railway), schema + seed dimuat otomatis.
+Data bisnis di-scope per owner (owner_id) — tiap akun punya tokonya sendiri.
 """
 import os
 import threading
@@ -46,7 +47,7 @@ def _init_db():
             port=int(os.getenv("DB_PORT", "3306")),
             user=os.getenv("DB_USER", "root"),
             password=os.getenv("DB_PASSWORD", ""),
-            database=os.getenv("DB_NAME", "smartcommerce"),
+            database=os.getenv("DB_NAME", "railway"),
             autocommit=True,
         )
         with conn.cursor() as cur:
@@ -70,7 +71,7 @@ def _init_db():
         print(f"[init] gagal inisialisasi DB (backend tetap jalan): {e}")
 
 
-app = FastAPI(title="SmartCommerce AI", version="1.2.0")
+app = FastAPI(title="SmartCommerce AI", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -89,6 +90,7 @@ def startup():
         try:
             auth_router.ensure_users_table()
             auth_router.ensure_demo_user()
+            auth_router.ensure_owner_columns()
         except Exception as e:
             print(f"[auth] init gagal: {e}")
     threading.Thread(target=_start, daemon=True).start()
@@ -99,64 +101,124 @@ def root():
     return {"success": True, "data": {"app": "SmartCommerce AI", "status": "running"}}
 
 
-@app.post("/seed-demo")
-def seed_demo():
-    """Muat sample_orders.csv untuk demo pada database kosong (public,
-    sekali pakai — aman karena hanya INSERT order historis + recalc segmen)."""
+@app.post("/api/seed-demo")
+def seed_demo(user: dict = Depends(auth_router.get_current_user)):
+    """Muat data contoh untuk TOKO MILIK PEMANGGIL (per-owner, butuh login).
+    Order historis + pelanggan contoh — hanya terlihat oleh akun ini."""
     import csv
     from metrics import recalc_segments
     csv_path = "seed/sample_orders.csv"
     if not os.path.exists(csv_path):
         return {"success": False, "error": {"code": "NOT_FOUND",
                 "message": "sample_orders.csv tidak ditemukan"}}
+    owner = user["id"]
     rows = list(csv.DictReader(open(csv_path, encoding="utf-8")))
-    grouped: dict[str, list[dict]] = {}
-    for r in rows:
-        ref = (r.get("order_ref") or "").strip()
-        if ref:
-            grouped.setdefault(ref, []).append(r)
-    imported = 0
+
     with db() as conn:
-        for ref, rrows in grouped.items():
-            head = rrows[0]
-            try:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT id FROM customers WHERE id=%s",
-                                (int(head["customer_id"]),))
-                    if not cur.fetchone():
-                        continue
-                    merged: dict[int, int] = {}
-                    for r in rrows:
-                        merged[int(r["product_id"])] =                             merged.get(int(r["product_id"]), 0) + int(r["quantity"])
-                    total = 0
-                    items = []
-                    for pid, qty in merged.items():
-                        cur.execute("SELECT price FROM products WHERE id=%s", (pid,))
-                        p = cur.fetchone()
-                        if not p:
-                            continue
-                        total += p["price"] * qty
-                        items.append((pid, qty, p["price"]))
-                    cur.execute(
-                        "INSERT INTO orders (customer_id, channel, status, total, created_at) "
-                        "VALUES (%s,%s,%s,%s,%s)",
-                        (int(head["customer_id"]), head.get("channel") or "manual",
-                         head.get("status") or "completed", total,
-                         head.get("created_at") or None))
-                    oid = cur.lastrowid
-                    for pid, qty, price in items:
-                        cur.execute(
-                            "INSERT INTO order_items (order_id, product_id, quantity, "
-                            "unit_price) VALUES (%s,%s,%s,%s)", (oid, pid, qty, price))
-                imported += 1
-            except Exception:
-                continue
         with conn.cursor() as cur:
-            recalc_segments(cur)
+            # sudah punya order? jangan dobel
+            cur.execute("SELECT COUNT(*) AS n FROM orders WHERE owner_id = %s", (owner,))
+            if cur.fetchone()["n"] > 0:
+                return {"success": False, "error": {
+                    "code": "ALREADY_SEEDED",
+                    "message": "Toko kamu sudah punya data order"}}
+
+            # 1. produk contoh (kategori Serum/Cleanser sederhana) milik owner
+            cur.execute(
+                "SELECT COUNT(*) AS n FROM product_categories WHERE owner_id = %s", (owner,))
+            if cur.fetchone()["n"] == 0:
+                for cname in ("Serum", "Cleanser"):
+                    cur.execute(
+                        "INSERT INTO product_categories (name, description, owner_id) "
+                        "VALUES (%s, %s, %s)", (cname, f"Kategori {cname.lower()}", owner))
+                cur.execute(
+                    "SELECT id FROM product_categories WHERE owner_id = %s AND name='Serum'",
+                    (owner,))
+                cat_serum = cur.fetchone()["id"]
+                cur.execute(
+                    "SELECT id FROM product_categories WHERE owner_id = %s AND name='Cleanser'",
+                    (owner,))
+                cat_cleanser = cur.fetchone()["id"]
+                sample_products = [
+                    ("Serum Vitamin C", cat_serum, 149000, 24),
+                    ("Serum Niacinamide", cat_serum, 94000, 31),
+                    ("Serum Hyaluronic", cat_serum, 99000, 40),
+                    ("Foam Cleanser Gentle", cat_cleanser, 90000, 18),
+                    ("Oil Cleanser", cat_cleanser, 95000, 12),
+                    ("Clay Mask", cat_cleanser, 89000, 25),
+                ]
+                for name, cat, price, stock in sample_products:
+                    cur.execute(
+                        "INSERT INTO products (category_id, sku, name, description, "
+                        "price, stock, is_active, owner_id) "
+                        "VALUES (%s,%s,%s,%s,%s,%s,1,%s)",
+                        (cat, f"DEMO-{name.upper()[:12].replace(' ', '')}", name,
+                         f"Produk {name}", price, stock, owner))
+
+            # 2. pelanggan contoh milik owner
+            cur.execute("SELECT COUNT(*) AS n FROM customers WHERE owner_id = %s", (owner,))
+            if cur.fetchone()["n"] == 0:
+                sample_customers = [
+                    ("Siti Aminah", "siti@example.com", "shopee"),
+                    ("Budi Santoso", "budi@example.com", "tokopedia"),
+                    ("Dewi Lestari", "dewi@example.com", "lazada"),
+                    ("Agus Pratama", "agus@example.com", "manual"),
+                    ("Rina Wulandari", "rina@example.com", "shopee"),
+                ]
+                for name, email, channel in sample_customers:
+                    cur.execute(
+                        "INSERT INTO customers (name, email, phone, channel, owner_id) "
+                        "VALUES (%s,%s,%s,%s,%s)",
+                        (name, email, f"0812{len(name) * 137711:09d}", channel, owner))
+
+            # 3. order historis dari sample_orders.csv (id pelanggan di-remap)
+            cur.execute("SELECT id FROM customers WHERE owner_id = %s ORDER BY id", (owner,))
+            cust_ids = [r["id"] for r in cur.fetchall()]
+            cur.execute("SELECT id, price FROM products WHERE owner_id = %s ORDER BY id",
+                        (owner,))
+            prod_rows = cur.fetchall()
+
+            grouped: dict[str, list[dict]] = {}
+            for r in rows:
+                ref = (r.get("order_ref") or "").strip()
+                if ref:
+                    grouped.setdefault(ref, []).append(r)
+            imported = 0
+            for i, (ref, rrows) in enumerate(grouped.items()):
+                head = rrows[0]
+                cust = cust_ids[i % len(cust_ids)] if cust_ids else None
+                if not cust:
+                    break
+                merged: dict[int, int] = {}
+                for r in rrows:
+                    pidx = int(r["product_id"]) % len(prod_rows) if prod_rows else 0
+                    if not prod_rows:
+                        break
+                    merged[pidx] = merged.get(pidx, 0) + int(r["quantity"])
+                total = 0
+                items = []
+                for pidx, qty in merged.items():
+                    p = prod_rows[pidx]
+                    total += p["price"] * qty
+                    items.append((p["id"], qty, p["price"]))
+                cur.execute(
+                    "INSERT INTO orders (customer_id, channel, status, total, created_at, "
+                    "owner_id) VALUES (%s,%s,%s,%s,%s,%s)",
+                    (cust, head.get("channel") or "manual",
+                     head.get("status") or "completed", total,
+                     head.get("created_at") or None, owner))
+                oid = cur.lastrowid
+                for pid, qty, price in items:
+                    cur.execute(
+                        "INSERT INTO order_items (order_id, product_id, quantity, "
+                        "unit_price) VALUES (%s,%s,%s,%s)", (oid, pid, qty, price))
+                imported += 1
+
+            recalc_segments(cur, owner)
     return {"success": True, "data": {"imported": imported}}
 
 
-# router auth: login publik; /me memvalidasi token sendiri
+# router auth: login/register publik; /me memvalidasi token sendiri
 app.include_router(auth_router.router, prefix="/api")
 # semua router modul diproteksi get_current_user
 _protected = [Depends(auth_router.get_current_user)]

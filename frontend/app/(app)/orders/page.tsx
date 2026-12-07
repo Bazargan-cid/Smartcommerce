@@ -108,8 +108,19 @@ function OrdersInner() {
                 </tr>
               ))}
               {rows.length === 0 && (
-                <tr><td colSpan={7} className="muted" style={{ textAlign: "center", padding: 40 }}>
-                  Tidak ada order untuk filter ini.</td></tr>
+                <tr><td colSpan={7} style={{ textAlign: "center", padding: 44 }}>
+                  <div style={{ fontWeight: 800, marginBottom: 6 }}>
+                    {(status || channel) ? "Tidak ada order untuk filter ini" : "Belum ada order"}
+                  </div>
+                  <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
+                    {(status || channel) ? "coba reset filter" : "order membuat metrik & analisis AI hidup — coba order pertama"}
+                  </div>
+                  {!(status || channel) && (
+                    <button className="btn grad small" onClick={() => setShowForm(true)}>
+                      + Order pertama
+                    </button>
+                  )}
+                </td></tr>
               )}
             </tbody>
           </table>

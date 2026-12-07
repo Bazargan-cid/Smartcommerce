@@ -1,10 +1,12 @@
-"""Auth — login JWT + proteksi semua endpoint API.
+"""Auth — register, login JWT, proteksi semua endpoint API, scoping data per owner.
 
 Tabel users dibuat IF NOT EXISTS saat startup (terpisah dari seed).
 Akun demo dibuat bila tabel users kosong dan DEMO_USER_* terisi.
-Semua router /api diproteksi get_current_user; hanya /api/auth/login publik.
+Semua router /api diproteksi get_current_user; hanya /auth/login dan
+/auth/register yang publik. Data bisnis di-scope per owner lewat kolom owner_id.
 """
 import os
+import re
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -21,14 +23,19 @@ router = APIRouter(tags=["auth"])
 JWT_SECRET = os.getenv("JWT_SECRET", "")
 JWT_EXPIRE_HOURS = int(os.getenv("JWT_EXPIRE_HOURS", "12"))
 
-# rate limit login: 5 percobaan gagal per email+IP per 5 menit (in-memory)
+# rate limit login/register: 5 percobaan per email+IP per 5 menit (in-memory)
 _LOGIN_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
 ATTEMPT_WINDOW = 300  # detik
 ATTEMPT_MAX = 5
 
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+# Tabel bisnis yang di-scope per owner (data toko milik satu akun)
+OWNER_TABLES = ["customers", "product_categories", "products", "orders", "campaigns"]
+
 
 def ensure_users_table():
-    """CREATE TABLE IF NOT EXISTS users — selalu dijalankan saat startup."""
+    """CREATE TABLE IF NOT EXISTS users (+ kolom name_toko) — selalu saat startup."""
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -40,6 +47,63 @@ def ensure_users_table():
                 "  role ENUM('owner','staff') NOT NULL DEFAULT 'owner',"
                 "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
                 ")")
+            # kolom nama toko (migrasi aman untuk tabel yang sudah ada)
+            cur.execute(
+                "SELECT COUNT(*) AS n FROM information_schema.columns "
+                "WHERE table_schema = DATABASE() AND table_name = 'users' "
+                "AND column_name = 'name_toko'")
+            if cur.fetchone()["n"] == 0:
+                cur.execute("ALTER TABLE users ADD COLUMN name_toko VARCHAR(100) "
+                            "DEFAULT NULL AFTER name")
+
+
+def ensure_owner_columns():
+    """Tambah kolom owner_id ke tabel bisnis (idempotent, tidak reset data).
+    Data lama tanpa owner di-assign ke akun demo agar tetap terlihat."""
+    with db() as conn:
+        with conn.cursor() as cur:
+            for table in OWNER_TABLES:
+                cur.execute(
+                    "SELECT COUNT(*) AS n FROM information_schema.columns "
+                    f"WHERE table_schema = DATABASE() AND table_name = '{table}' "
+                    "AND column_name = 'owner_id'")
+                if cur.fetchone()["n"] == 0:
+                    cur.execute(f"ALTER TABLE `{table}` ADD COLUMN owner_id INT NULL")
+                    idx = f"idx_{table}_owner"
+                    try:
+                        cur.execute(
+                            f"CREATE INDEX `{idx}` ON `{table}` (owner_id)")
+                    except Exception:
+                        pass  # index bisa sudah ada
+            # assign data lama ke akun demo (sekali — hanya baris yang NULL)
+            demo_email = os.getenv("DEMO_USER_EMAIL", "").strip().lower()
+            if demo_email:
+                cur.execute("SELECT id FROM users WHERE email = %s", (demo_email,))
+                demo = cur.fetchone()
+                if demo:
+                    for table in OWNER_TABLES:
+                        try:
+                            cur.execute(
+                                f"UPDATE `{table}` SET owner_id = %s "
+                                "WHERE owner_id IS NULL", (demo["id"],))
+                        except Exception:
+                            pass
+            # UNIQUE global menghalangi data sama milik owner berbeda — drop
+            for tbl, col in (("product_categories", "name"), ("products", "sku"),
+                             ("customers", "email")):
+                try:
+                    cur.execute(f"SHOW INDEX FROM `{tbl}` WHERE Key_name = '{col}'")
+                    if cur.fetchone():
+                        cur.execute(f"ALTER TABLE `{tbl}` DROP INDEX `{col}`")
+                except Exception:
+                    pass
+            # insight_runs juga per-owner
+            cur.execute(
+                "SELECT COUNT(*) AS n FROM information_schema.columns "
+                "WHERE table_schema = DATABASE() AND table_name = 'insight_runs' "
+                "AND column_name = 'owner_id'")
+            if cur.fetchone()["n"] == 0:
+                cur.execute("ALTER TABLE insight_runs ADD COLUMN owner_id INT NULL")
 
 
 def ensure_demo_user():
@@ -56,8 +120,8 @@ def ensure_demo_user():
                 return
             hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt())
             cur.execute(
-                "INSERT INTO users (name, email, password_hash, role) "
-                "VALUES (%s, %s, %s, 'owner')",
+                "INSERT INTO users (name, email, password_hash, role, name_toko) "
+                "VALUES (%s, %s, %s, 'owner', 'Toko Demo Skincare')",
                 (name, email, hashed.decode()))
             print(f"[auth] akun demo dibuat: {email}")
 
@@ -65,6 +129,13 @@ def ensure_demo_user():
 class LoginIn(BaseModel):
     email: str
     password: str
+
+
+class RegisterIn(BaseModel):
+    name: str
+    email: str
+    password: str
+    name_toko: str = ""
 
 
 def _make_token(user: dict) -> str:
@@ -102,8 +173,8 @@ def login(body: LoginIn, request: Request):
     _check_rate_limit(body.email.strip().lower(), ip)
     with db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, name, email, password_hash, role FROM users "
-                        "WHERE email = %s", (body.email.strip().lower(),))
+            cur.execute("SELECT id, name, email, password_hash, role, name_toko "
+                        "FROM users WHERE email = %s", (body.email.strip().lower(),))
             user = cur.fetchone()
     # pesan gagal selalu generik — jangan bocorkan mana yang salah
     if not user or not bcrypt.checkpw(body.password.encode(), user["password_hash"].encode()):
@@ -112,7 +183,41 @@ def login(body: LoginIn, request: Request):
     token = _make_token(user)
     return ok({"token": token,
                "user": {"id": user["id"], "name": user["name"],
-                        "email": user["email"], "role": user["role"]}})
+                        "email": user["email"], "role": user["role"],
+                        "name_toko": user.get("name_toko")}})
+
+
+@router.post("/auth/register")
+def register(body: RegisterIn, request: Request):
+    """Daftar akun baru — langsung auto-login (balas token).
+    Toko baru mulai KOSONG: tidak ada produk/pelanggan/order demo."""
+    ip = request.client.host if request.client else "?"
+    email = body.email.strip().lower()
+    _check_rate_limit(email, ip)
+    if not EMAIL_RE.match(email):
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Format email tidak valid"))
+    if len(body.password) < 6:
+        raise HTTPException(400, detail=fail(
+            "VALIDATION_ERROR", "Password minimal 6 karakter"))
+    if not body.name.strip():
+        raise HTTPException(400, detail=fail("VALIDATION_ERROR", "Nama wajib diisi"))
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM users WHERE email = %s", (email,))
+            if cur.fetchone():
+                raise HTTPException(409, detail=fail(
+                    "EMAIL_TAKEN", "Email sudah terdaftar — masuk atau pakai email lain"))
+            hashed = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt())
+            cur.execute(
+                "INSERT INTO users (name, email, password_hash, role, name_toko) "
+                "VALUES (%s, %s, %s, 'owner', %s)",
+                (body.name.strip(), email, hashed.decode(),
+                 body.name_toko.strip() or "Toko " + body.name.strip()))
+            user = {"id": cur.lastrowid, "name": body.name.strip(),
+                    "email": email, "role": "owner",
+                    "name_toko": body.name_toko.strip() or "Toko " + body.name.strip()}
+    token = _make_token(user)
+    return ok({"token": token, "user": user})
 
 
 def get_current_user(request: Request) -> dict:
@@ -135,6 +240,10 @@ def get_current_user(request: Request) -> dict:
 
 @router.get("/auth/me")
 def me(user: dict = Depends(get_current_user)):
+    """Data user + nama toko (untuk sapaan dashboard)."""
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT name_toko FROM users WHERE id = %s", (user["id"],))
+            row = cur.fetchone()
+    user["name_toko"] = (row or {}).get("name_toko")
     return ok(user)
-
-

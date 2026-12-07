@@ -35,28 +35,29 @@ THRESHOLDS = {
 # low    = sinyal lemah
 
 
-def compute_metrics(cur, days: int = THRESHOLDS["days"]) -> dict:
+def compute_metrics(cur, days: int = THRESHOLDS["days"], owner: int | None = None) -> dict:
     """Semua metrik dihitung di sini. `cur` = cursor pymysql aktif."""
     t = THRESHOLDS
     now = datetime.now()
     win = f"NOW() - INTERVAL {int(days)} DAY"
+    own = f" AND owner_id = {int(owner)}" if owner else ""
 
     # --- Revenue jendela ini vs jendela sebelumnya (completed saja) ---
     cur.execute(
         f"SELECT COALESCE(SUM(total),0) AS r, COUNT(*) AS n FROM orders "
-        f"WHERE status='completed' AND created_at >= {win}")
+        f"WHERE status='completed' AND created_at >= {win}{own}")
     row = cur.fetchone()
     revenue, orders_count = float(row["r"]), row["n"]
     cur.execute(
         f"SELECT COALESCE(SUM(total),0) AS r FROM orders WHERE status='completed' "
-        f"AND created_at >= NOW() - INTERVAL {int(days) * 2} DAY AND created_at < {win}")
+        f"AND created_at >= NOW() - INTERVAL {int(days) * 2} DAY AND created_at < {win}{own}")
     prev_rev = float(cur.fetchone()["r"])
 
     # --- Pembatalan & AOV ---
-    cur.execute(f"SELECT COUNT(*) AS n FROM orders WHERE created_at >= {win}")
+    cur.execute(f"SELECT COUNT(*) AS n FROM orders WHERE created_at >= {win}{own}")
     orders_all = cur.fetchone()["n"]
     cur.execute(
-        f"SELECT COUNT(*) AS n FROM orders WHERE status='cancelled' AND created_at >= {win}")
+        f"SELECT COUNT(*) AS n FROM orders WHERE status='cancelled' AND created_at >= {win}{own}")
     cancelled = cur.fetchone()["n"]
 
     # --- Repeat purchase: hanya order non-cancelled ---
@@ -70,7 +71,9 @@ def compute_metrics(cur, days: int = THRESHOLDS["days"]) -> dict:
     # --- Stok mati: abaikan order cancelled saat menentukan "laku" ---
     cur.execute(
         f"SELECT p.id AS product_id, p.name AS product_name, p.stock, p.price "
-        f"FROM products p WHERE p.stock > 0 AND p.is_active = 1 AND p.id NOT IN ("
+        f"FROM products p WHERE p.stock > 0 AND p.is_active = 1 "
+        f"AND p.owner_id {'= ' + str(int(owner)) if owner else 'IS NOT NULL'} "
+        f"AND p.id NOT IN ("
         f"  SELECT DISTINCT oi.product_id FROM order_items oi "
         f"  JOIN orders o ON o.id = oi.order_id AND o.status != 'cancelled' "
         f"  WHERE o.created_at >= {win}) "
@@ -84,20 +87,22 @@ def compute_metrics(cur, days: int = THRESHOLDS["days"]) -> dict:
         f"      JOIN orders o ON o.id = oi.order_id AND o.status = 'completed' "
         f"      WHERE o.created_at >= {win} GROUP BY oi.product_id) t "
         f"JOIN products p ON p.id = t.product_id "
-        f"WHERE p.stock <= {t['low_stock']} ORDER BY t.sold DESC LIMIT 10")
+        f"WHERE p.stock <= {t['low_stock']} AND p.owner_id "
+        f"{'= ' + str(int(owner)) if owner else 'IS NOT NULL'} ORDER BY t.sold DESC LIMIT 10")
     low_stock = cur.fetchall()
 
     # --- Pelanggan tidak aktif: pernah order, terakhir > 90 hari ---
     cur.execute(
         f"SELECT COUNT(*) AS n FROM ("
         f"  SELECT customer_id, MAX(created_at) AS last_order FROM orders "
-        f"  WHERE status != 'cancelled' GROUP BY customer_id) s "
+        f"  WHERE status != 'cancelled'{own} GROUP BY customer_id) s "
         f"WHERE last_order < NOW() - INTERVAL {t['inactive_days']} DAY")
     inactive = cur.fetchone()["n"]
 
     # --- Konsentrasi revenue pada 5 pelanggan teratas ---
     cur.execute(
-        "SELECT COALESCE(SUM(total),0) AS total_rev FROM orders WHERE status='completed'")
+        f"SELECT COALESCE(SUM(total),0) AS total_rev FROM orders "
+        f"WHERE status='completed'{own}")
     total_rev = float(cur.fetchone()["total_rev"])
     cur.execute(
         "SELECT COALESCE(SUM(o.total),0) AS top_rev FROM ("
@@ -123,19 +128,22 @@ def compute_metrics(cur, days: int = THRESHOLDS["days"]) -> dict:
     }
 
 
-def recalc_segments(cur):
+def recalc_segments(cur, owner: int | None = None):
     """Hitung ulang segmen semua pelanggan. Dipakai /segments/recalculate
     dan setelah impor order. ID segmen dicari berdasarkan nama, bukan tetap."""
     t = THRESHOLDS
     cur.execute("SELECT id, name FROM customer_segments")
     seg_by_name = {r["name"]: r["id"] for r in cur.fetchall()}
 
+    own = f" AND o.owner_id = {int(owner)}" if owner else ""
     cur.execute(
-        "SELECT c.id, "
-        "  COUNT(CASE WHEN o.status != 'cancelled' THEN 1 END) AS orders_count, "
-        "  COALESCE(SUM(CASE WHEN o.status = 'completed' THEN o.total END), 0) AS spent, "
-        "  MAX(o.created_at) AS last_order "
-        "FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.id")
+        f"SELECT c.id, "
+        f"  COUNT(CASE WHEN o.status != 'cancelled' THEN 1 END) AS orders_count, "
+        f"  COALESCE(SUM(CASE WHEN o.status = 'completed' THEN o.total END), 0) AS spent, "
+        f"  MAX(o.created_at) AS last_order "
+        f"FROM customers c LEFT JOIN orders o "
+        f"  ON o.customer_id = c.id{' AND o.owner_id = ' + str(int(owner)) if owner else ''} "
+        f"{'WHERE c.owner_id = ' + str(int(owner)) if owner else ''} GROUP BY c.id")
     stats = cur.fetchall()
 
     cur.execute("DELETE FROM customer_segment_map")
@@ -162,11 +170,12 @@ def recalc_segments(cur):
     return assigned
 
 
-def analytics_summary_data(cur, days: int | str, channel: str | None) -> dict:
+def analytics_summary_data(cur, days: int | str, channel: str | None, owner: int | None = None) -> dict:
     """Ringkasan dashboard untuk /analytics/summary.
     days: 7/30/90 atau 'all'. channel: kosong = semua."""
     t = THRESHOLDS
     ch = f"AND o.channel = '{channel}'" if channel else ""
+    own = f" AND o.owner_id = {int(owner)}" if owner else ""
     if days == "all":
         win = "1=1"
         win_prev = "1=0"  # tidak ada periode sebelumnya
@@ -179,16 +188,17 @@ def analytics_summary_data(cur, days: int | str, channel: str | None) -> dict:
     cur.execute(
         f"SELECT COALESCE(SUM(o.total),0) AS revenue, COUNT(*) AS orders_count, "
         f"COALESCE(AVG(o.total),0) AS aov FROM orders o "
-        f"WHERE o.status='completed' AND {win} {ch}")
+        f"WHERE o.status='completed' AND {win} {ch}{own}")
     row = cur.fetchone()
     cur.execute(
         f"SELECT COALESCE(SUM(o.total),0) AS r FROM orders o "
-        f"WHERE o.status='completed' AND {win_prev} {ch}")
+        f"WHERE o.status='completed' AND {win_prev} {ch}{own}")
     prev = float(cur.fetchone()["r"])
 
-    cur.execute("SELECT COUNT(*) AS n FROM customers")
+    own_simple = f" WHERE owner_id = {int(owner)}" if owner else ""
+    cur.execute(f"SELECT COUNT(*) AS n FROM customers{own_simple}")
     customers_n = cur.fetchone()["n"]
-    cur.execute("SELECT COUNT(*) AS n FROM products")
+    cur.execute(f"SELECT COUNT(*) AS n FROM products{own_simple}")
     products_n = cur.fetchone()["n"]
 
     cancelled_cond = "o.status='cancelled'" if days != "all" else "o.status='cancelled'"
@@ -196,7 +206,7 @@ def analytics_summary_data(cur, days: int | str, channel: str | None) -> dict:
         cw = "1=1"
     else:
         cw = f"o.created_at >= NOW() - INTERVAL {int(days)} DAY"
-    cur.execute(f"SELECT COUNT(*) AS n FROM orders o WHERE {cancelled_cond} AND {cw} {ch}")
+    cur.execute(f"SELECT COUNT(*) AS n FROM orders o WHERE {cancelled_cond} AND {cw} {ch}{own}")
     cancelled_n = cur.fetchone()["n"]
 
     if days == "all":
@@ -219,24 +229,26 @@ def analytics_summary_data(cur, days: int | str, channel: str | None) -> dict:
     }
 
 
-def by_channel_data(cur, days: int) -> list:
+def by_channel_data(cur, days: int, owner: int | None = None) -> list:
     win = f"o.created_at >= NOW() - INTERVAL {int(days)} DAY"
+    own = f" AND o.owner_id = {int(owner)}" if owner else ""
     cur.execute(
         f"SELECT o.channel, COALESCE(SUM(o.total),0) AS revenue, COUNT(*) AS orders "
-        f"FROM orders o WHERE o.status='completed' AND {win} "
+        f"FROM orders o WHERE o.status='completed' AND {win}{own} "
         f"GROUP BY o.channel ORDER BY revenue DESC")
     return [{"channel": r["channel"], "revenue": float(r["revenue"]),
              "orders": r["orders"]} for r in cur.fetchall()]
 
 
-def revenue_trend_data(cur, days: int, channel: str | None) -> list:
+def revenue_trend_data(cur, days: int, channel: str | None, owner: int | None = None) -> list:
     """Revenue harian; tanggal kosong diisi 0."""
     ch = f"AND o.channel = '{channel}'" if channel else ""
+    own = f" AND o.owner_id = {int(owner)}" if owner else ""
     d = int(days)
     cur.execute(
         f"SELECT DATE(o.created_at) AS d, COALESCE(SUM(o.total),0) AS revenue "
         f"FROM orders o WHERE o.status='completed' "
-        f"AND o.created_at >= NOW() - INTERVAL {d} DAY {ch} "
+        f"AND o.created_at >= NOW() - INTERVAL {d} DAY {ch}{own} "
         f"GROUP BY DATE(o.created_at)")
     by_date = {str(r["d"]): float(r["revenue"]) for r in cur.fetchall()}
     out = []

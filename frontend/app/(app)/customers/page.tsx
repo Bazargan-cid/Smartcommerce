@@ -164,8 +164,20 @@ export default function CustomersPage() {
                 );
               })}
               {rows.length === 0 && (
-                <tr><td colSpan={6} className="muted" style={{ textAlign: "center", padding: 40 }}>
-                  Tidak ada pelanggan yang cocok dengan pencarian.</td></tr>
+                <tr><td colSpan={6} style={{ textAlign: "center", padding: 44 }}>
+                  <div style={{ fontWeight: 800, marginBottom: 6 }}>
+                    {q ? "Tidak ada hasil untuk pencarian ini" : "Belum ada pelanggan"}
+                  </div>
+                  <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
+                    {q ? "coba kata kunci lain" : "pelanggan dibutuhkan agar AI bisa membuat segmen & target kampanye"}
+                  </div>
+                  {!q && (
+                    <button className="btn grad small" onClick={() =>
+                      setEditing({ name: "", email: "", phone: "", address: "", channel: "manual" })}>
+                      + Tambah pelanggan pertama
+                    </button>
+                  )}
+                </td></tr>
               )}
             </tbody>
           </table>

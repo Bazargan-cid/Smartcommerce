@@ -143,8 +143,19 @@ function ProductsInner() {
             );
           })}
           {rows !== null && visible.length === 0 && (
-            <div className="card muted" style={{ gridColumn: "1 / -1", textAlign: "center", padding: 40 }}>
-              Tidak ada produk untuk filter ini.
+            <div className="card" style={{ gridColumn: "1 / -1", textAlign: "center", padding: 44 }}>
+              <div style={{ fontWeight: 800, marginBottom: 6 }}>
+                {(q || catFilter || lowOnly) ? "Tidak ada produk untuk filter ini" : "Belum ada produk"}
+              </div>
+              <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
+                {(q || catFilter || lowOnly) ? "coba reset filter" : "produk dibutuhkan sebelum mencatat order — harganya jadi sumber kebenaran"}
+              </div>
+              {!(q || catFilter || lowOnly) && (
+                <button className="btn grad small" onClick={() =>
+                  setEditing({ name: "", sku: "", category_id: "", description: "", price: 0, stock: 0, is_active: true })}>
+                  + Tambah produk pertama
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -186,8 +197,15 @@ function ProductsInner() {
                   </tr>
                 ))}
                 {visible.length === 0 && (
-                  <tr><td colSpan={6} className="muted" style={{ textAlign: "center", padding: 40 }}>
-                    Tidak ada produk untuk filter ini.</td></tr>
+                  <tr><td colSpan={6} style={{ textAlign: "center", padding: 44 }}>
+                    <div style={{ fontWeight: 800, marginBottom: 6 }}>Belum ada produk</div>
+                    <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
+                      produk dibutuhkan sebelum mencatat order</div>
+                    <button className="btn grad small" onClick={() =>
+                      setEditing({ name: "", sku: "", category_id: "", description: "", price: 0, stock: 0, is_active: true })}>
+                      + Tambah produk pertama
+                    </button>
+                  </td></tr>
                 )}
               </tbody>
             </table>

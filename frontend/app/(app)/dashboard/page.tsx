@@ -41,8 +41,12 @@ export default function DashboardPage() {
   const [ownerName, setOwnerName] = useState("Owner");
   const [err, setErr] = useState("");
 
+  const [nameToko, setNameToko] = useState("");
   useEffect(() => {
-    api("/auth/me").then((u: any) => setOwnerName(u?.name || "Owner")).catch(() => {});
+    api("/auth/me").then((u: any) => {
+      setOwnerName(u?.name || "Owner");
+      setNameToko(u?.name_toko || "");
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -76,7 +80,7 @@ export default function DashboardPage() {
           <h1>{greet ? `${greet}, ${ownerName}` : "Dashboard"}</h1>
           <div className="sub">
             {summary
-              ? `Toko kamu mencatat ${rupiah(summary.revenue)} dari ${summary.orders_count} order selesai${channel ? ` di channel ${channel}` : ""}.`
+              ? `${nameToko || "Toko kamu"} mencatat ${rupiah(summary.revenue)} dari ${summary.orders_count} order selesai${channel ? ` di channel ${channel}` : ""}.`
               : "Memuat ringkasan toko…"}
           </div>
         </div>
@@ -100,30 +104,45 @@ export default function DashboardPage() {
 
       {err && <div className="card" style={{ color: "var(--danger)" }}>{err}</div>}
 
-      {summary && summary.orders_count === 0 && (
-        <div className="card" style={{ textAlign: "center", padding: 36 }}>
-          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 6 }}>
-            Belum ada data order di toko ini
+      {summary && summary.orders_count === 0 && summary.products_count === 0 && (
+        <div className="card" style={{ textAlign: "center", padding: 36, marginBottom: 16 }}>
+          <div style={{ fontWeight: 800, fontSize: 17, marginBottom: 6 }}>
+            Selamat datang di {nameToko || "toko barumu"}! 🎉
           </div>
-          <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
-            Muat data contoh (16 order historis dari laporan marketplace) untuk melihat
-            dashboard, analisis AI, dan kampanye bekerja.
+          <div className="muted" style={{ fontSize: 13.5, marginBottom: 18, lineHeight: 1.55 }}>
+            Toko ini masih kosong — mulai dari salah satu langkah di bawah, atau muat
+            data contoh untuk melihat semua fitur bekerja.
+          </div>
+          <div className="grid cols-3" style={{ textAlign: "left", marginBottom: 18 }}>
+            <Link href="/products" className="card lift" style={{ textDecoration: "none", color: "inherit", padding: 16 }}>
+              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>1. Tambah produk pertama</div>
+              <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                Katalog + stok — harga di sini jadi sumber kebenaran order.
+              </div>
+            </Link>
+            <Link href="/customers" className="card lift" style={{ textDecoration: "none", color: "inherit", padding: 16 }}>
+              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>2. Tambah pelanggan</div>
+              <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                Data pelanggan jadi bahan segmen &amp; target kampanye AI.
+              </div>
+            </Link>
+            <Link href="/orders" className="card lift" style={{ textDecoration: "none", color: "inherit", padding: 16 }}>
+              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>3. Catat order pertama</div>
+              <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                Order masuk → metrik &amp; analisis AI mulai hidup.
+              </div>
+            </Link>
           </div>
           <button
             className="btn grad"
             onClick={async () => {
               setSeeding(true);
               try {
-                const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/\/api\/?$/, "");
-                const res = await fetch(`${base}/seed-demo`, { method: "POST" });
-                if (res.ok) {
-                  toast.success("Data contoh dimuat — dashboard diperbarui");
-                  window.location.reload();
-                } else {
-                  toast.error("Gagal memuat data contoh");
-                }
-              } catch {
-                toast.error("Backend tidak terhubung — coba lagi nanti");
+                await api("/seed-demo", { method: "POST" });
+                toast.success("Data contoh dimuat — dashboard diperbarui");
+                window.location.reload();
+              } catch (e: any) {
+                toast.error(e?.message || "Gagal memuat data contoh");
               }
               setSeeding(false);
             }}
