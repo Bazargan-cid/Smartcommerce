@@ -110,8 +110,18 @@ def _parse_ai_json(text: str, gap_type: str) -> tuple[str, str]:
     cleaned = text.strip()
     data = _extract_json_obj(cleaned)
     if data:
-        penjelasan = str(data.get("penjelasan", "")).strip()
-        rekomendasi = str(data.get("rekomendasi", "")).strip()
+        def _fuzzy_key(d: dict, want: str) -> str:
+            # kunci persis, atau kunci typo yang mirip (model kadang mengetik
+            # "penjabelan" dsb.) — cocokkan bila 70% huruf awal sama
+            if want in d:
+                return str(d[want] or "").strip()
+            for k, v in d.items():
+                k = k.lower()
+                if k.startswith(want[:4]) and want[:4] in k:
+                    return str(v or "").strip()
+            return ""
+        penjelasan = _fuzzy_key(data, "penjelasan")
+        rekomendasi = _fuzzy_key(data, "rekomendasi")
         # bila penjelasan kosong tapi ada konten lain, pakai teks bersih
         if not penjelasan:
             no_json = re.sub(r"[{}\"]", "", cleaned).strip()
