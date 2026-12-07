@@ -47,9 +47,9 @@ DEFAULT_RECS = {
 AI_TIMEOUT = 30  # detik per panggilan AI
 
 
-def _parse_ai_json(text: str, gap_type: str) -> tuple[str, str]:
-    """Parse jawaban AI. Buang pagar ```json bila ada. Bila gagal,
-    seluruh teks jadi penjelasan + rekomendasi bawaan per jenis gap."""
+def _extract_json_obj(text: str) -> dict | None:
+    """Cari objek JSON di posisi mana pun dalam teks AI.
+    Menangani: JSON murni, dibungkus ```json```, atau JSON di tengah kalimat."""
     cleaned = text.strip()
     m = re.search(r"```(?:json)?\s*(.*?)```", cleaned, re.S)
     if m:
@@ -57,14 +57,50 @@ def _parse_ai_json(text: str, gap_type: str) -> tuple[str, str]:
     try:
         data = json.loads(cleaned)
         if isinstance(data, dict):
-            penjelasan = str(data.get("penjelasan", "")).strip() or cleaned
-            rekomendasi = str(data.get("rekomendasi", "")).strip()
-            if not rekomendasi:
-                rekomendasi = DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas.")
-            return penjelasan, rekomendasi
-    except (json.JSONDecodeError, AttributeError):
+            return data
+    except json.JSONDecodeError:
         pass
-    return cleaned, DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas.")
+    # cari substring {...} yang parse-able (model kadang menambah teks pembuka/penutup)
+    depth, start = 0, -1
+    for i, ch in enumerate(cleaned):
+        if ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0 and start >= 0:
+                try:
+                    data = json.loads(cleaned[start:i + 1])
+                    if isinstance(data, dict):
+                        return data
+                except json.JSONDecodeError:
+                    pass
+                start = -1
+    return None
+
+
+def _parse_ai_json(text: str, gap_type: str) -> tuple[str, str]:
+    """Parse jawaban AI dengan toleran. Bila JSON tidak ketemu sama sekali,
+    seluruh teks jadi penjelasan + rekomendasi bawaan per jenis gap."""
+    cleaned = text.strip()
+    data = _extract_json_obj(cleaned)
+    if data:
+        penjelasan = str(data.get("penjelasan", "")).strip()
+        rekomendasi = str(data.get("rekomendasi", "")).strip()
+        # bila penjelasan kosong tapi ada konten lain, pakai teks bersih
+        if not penjelasan:
+            no_json = re.sub(r"[{}\"]", "", cleaned).strip()
+            penjelasan = no_json or cleaned
+        if not rekomendasi:
+            rekomendasi = DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas.")
+        return penjelasan, rekomendasi
+    # buang sisa artefak JSON (termasuk yang tidak seimbang/terpotong)
+    cleaned = re.sub(r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}?", "", cleaned)
+    cleaned = re.sub(r'"(?:penjelasan|rekomendasi)\s*":\s*', "", cleaned)
+    cleaned = cleaned.replace("```json", "").replace("```", "").strip(" :,\n")
+    return (cleaned or "AI menjawab dalam format tak terduga — lihat data pendukung gap.",
+            DEFAULT_RECS.get(gap_type, "Tindak lanjuti penjelasan di atas."))
 
 
 def _local_answer(prompt: str, gap_type: str) -> str:
