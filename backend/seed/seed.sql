@@ -1,7 +1,7 @@
 -- SmartCommerce AI — seed.sql (dibuat seed_generator.py, seed=42)
 -- Toko skincare contoh: 30 produk, 50 pelanggan, 200 order, segmentasi awal.
 -- Jalankan setelah schema.sql.
-USE smartcommerce;
+USE railway;
 
 INSERT INTO product_categories (id, name, description) VALUES
   (1, 'Serum', 'Kategori serum'),

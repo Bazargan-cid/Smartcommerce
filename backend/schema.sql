@@ -3,8 +3,8 @@
 -- Setelah file ini disepakati, tidak ada yang mengubah nama tabel/kolom
 -- tanpa memberi tahu grup dan memperbarui file ini + API_CONTRACT.md.
 
-CREATE DATABASE IF NOT EXISTS smartcommerce;
-USE smartcommerce;
+CREATE DATABASE IF NOT EXISTS railway;
+USE railway;
 
 -- ============================================================
 -- M1 — Pelanggan & segmentasi
