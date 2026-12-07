@@ -18,7 +18,15 @@ const CH_COLOR: Record<string, string> = {
   lazada: "var(--ch-lazada)", manual: "var(--ch-manual)",
 };
 
-const LOOP = ["Data toko", "Hitung metrik", "Deteksi gap", "AI merekomendasikan", "Owner pilih", "AI buat konten", "Order baru"];
+const LOOP = [
+  { label: "Data toko", desc: "Pelanggan, produk, dan order masuk dari semua channel — CRM, katalog, dan order adalah sumber data." },
+  { label: "Hitung metrik", desc: "Backend menghitung revenue, produk terlaris, repeat purchase, dan pembatalan dengan SQL — angka pasti, bukan tebakan." },
+  { label: "Deteksi gap", desc: "Aturan + ambang batas mencari 7 jenis gap: stok mati, best-seller hampir habis, pelanggan tidak aktif, dan lainnya." },
+  { label: "AI merekomendasikan", desc: "AI membaca data gap nyata (RAG), lalu menjelaskan risikonya dan menyarankan satu tindakan konkret." },
+  { label: "Owner pilih", desc: "Kamu memutuskan aksinya: buat kampanye win-back, promo bundling, restock, atau program loyalitas." },
+  { label: "AI buat konten", desc: "AI menulis konten kampanye siap kirim untuk WhatsApp, email, atau Instagram — hanya menyebut harga & stok nyata." },
+  { label: "Order baru", desc: "Kampanye berjalan, order baru masuk, data kembali diperbarui — lingkaran pertumbuhan berputar lagi." },
+];
 
 export default function DashboardPage() {
   const [days, setDays] = useState("30");
@@ -28,6 +36,7 @@ export default function DashboardPage() {
   const [byCh, setByCh] = useState<any[]>([]);
   const [top, setTop] = useState<any[]>([]);
   const [gapCount, setGapCount] = useState(0);
+  const [activeStep, setActiveStep] = useState<number | null>(2);
   const [err, setErr] = useState("");
 
   useEffect(() => {
@@ -194,13 +203,48 @@ export default function DashboardPage() {
               <div style={{ fontSize: 12.5, opacity: 0.75 }}>Angka dihitung SQL dari data nyata — AI menjelaskan & merekomendasikan.</div>
             </div>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "4px 0" }}>
-            {LOOP.map((s, i) => (
-              <span key={s} style={{
-                fontSize: 11, padding: "4px 9px", borderRadius: 99, fontWeight: 700,
-                background: i >= 2 && i <= 5 ? "var(--accent)" : "rgba(255,255,255,.14)",
-              }}>{s}</span>
-            ))}
+          <div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "4px 0 10px" }}>
+              {LOOP.map((s, i) => (
+                <button
+                  key={s.label}
+                  aria-label={`Langkah ${i + 1}: ${s.label}`}
+                  aria-pressed={activeStep === i}
+                  onClick={() => setActiveStep(activeStep === i ? null : i)}
+                  style={{
+                    fontSize: 12, padding: "6px 11px", borderRadius: 99, fontWeight: 700,
+                    border: "none", cursor: "pointer", fontFamily: "inherit",
+                    color: "#fff",
+                    background: activeStep === i
+                      ? "#fff"
+                      : i >= 2 && i <= 5 ? "var(--accent)" : "rgba(255,255,255,.16)",
+                    ...(activeStep === i ? { color: "var(--grad-1)" } : {}),
+                  }}
+                >
+                  {i + 1}. {s.label}
+                </button>
+              ))}
+            </div>
+            {activeStep !== null && (
+              <div
+                key={activeStep}
+                className="fade-in"
+                role="status"
+                style={{
+                  background: "rgba(255,255,255,.12)", borderRadius: 12,
+                  padding: "11px 14px", fontSize: 13, lineHeight: 1.55,
+                  border: "1px solid rgba(255,255,255,.18)",
+                }}
+              >
+                <b>Langkah {activeStep + 1} — {LOOP[activeStep].label}:</b>{" "}
+                {LOOP[activeStep].desc}
+              </div>
+            )}
+            {activeStep === null && (
+              <div style={{ fontSize: 12, opacity: 0.6 }}>
+                Klik langkah mana pun untuk melihat penjelasannya.
+              </div>
+            )}
           </div>
           <Link href="/insights" className="btn grad" style={{ textDecoration: "none", alignSelf: "flex-start" }}>
             Lihat analisis AI <ArrowRight size={15} />
