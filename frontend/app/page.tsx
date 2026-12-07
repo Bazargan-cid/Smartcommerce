@@ -47,8 +47,12 @@ export default function DashboardPage() {
   const pct = (cur: number, prev: number) =>
     prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
 
-  const hour = new Date().getHours();
-  const greet = hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 19 ? "Selamat sore" : "Selamat malam";
+  const [greet, setGreet] = useState("");
+  useEffect(() => {
+    const hour = new Date().getHours();
+    setGreet(hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang"
+      : hour < 19 ? "Selamat sore" : "Selamat malam");
+  }, []);
 
   return (
     <>
