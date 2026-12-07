@@ -130,3 +130,13 @@ INSERT INTO customer_segments (name, description) VALUES
   ('aktif',        'Ada order baru dalam 30 hari'),
   ('tidak_aktif',  'Tidak order lebih dari 90 hari'),
   ('baru',         'Belum pernah order');
+
+-- ============================================================
+-- Hasil analisis AI (M4) — dibuat IF NOT EXISTS juga saat startup
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS insight_runs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  payload JSON
+);

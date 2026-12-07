@@ -30,8 +30,32 @@ AI_API_KEY = os.getenv("AI_API_KEY", "")
 AI_BASE_URL = os.getenv("AI_BASE_URL", "")
 AI_MODEL = os.getenv("AI_MODEL", "")
 
-# Hasil analisis terakhir di memori server (tidak perlu tabel baru)
-_last_insights: dict | None = None
+def _save_insights(payload: dict):
+    """Simpan hasil analisis ke tabel insight_runs (bertahan setelah restart)."""
+    try:
+        with db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("INSERT INTO insight_runs (payload) VALUES (%s)",
+                            (json.dumps(payload, default=str),))
+    except Exception as e:
+        print(f"[insights] gagal simpan ke DB: {e}")
+
+
+def _load_insights() -> dict | None:
+    """Ambil hasil analisis terakhir dari DB."""
+    try:
+        with db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT payload, created_at FROM insight_runs "
+                            "ORDER BY id DESC LIMIT 1")
+                row = cur.fetchone()
+                if row:
+                    data = json.loads(row["payload"]) if isinstance(row["payload"], str)                         else row["payload"]
+                    data["generated_at"] = str(row["created_at"])
+                    return data
+    except Exception as e:
+        print(f"[insights] gagal baca dari DB: {e}")
+    return None
 
 # Rekomendasi bawaan per jenis gap bila AI gagal diparse
 DEFAULT_RECS = {
@@ -143,7 +167,6 @@ async def call_ai(prompt: str, gap_type: str = "") -> tuple[str, str]:
 async def analyze_insights(days: int = THRESHOLDS["days"]):
     """Backend menjalankan aturan gap dari data nyata (SQL), lalu semua gap
     dijelaskan AI secara paralel. AI tidak menghitung angka."""
-    global _last_insights
     t = THRESHOLDS
 
     with db() as conn:
@@ -223,16 +246,18 @@ async def analyze_insights(days: int = THRESHOLDS["days"]):
     if gaps:
         await asyncio.gather(*(explain(g) for g in gaps))
 
-    _last_insights = {"generated_at": datetime.now().isoformat(), "gaps": gaps}
-    return ok(_last_insights)
+    result = {"generated_at": datetime.now().isoformat(), "gaps": gaps}
+    _save_insights(result)
+    return ok(result)
 
 
 @router.get("/insights")
 def latest_insights():
-    """Hasil analisis terakhir dari memori server (bukan hitung ulang)."""
-    if _last_insights is None:
+    """Hasil analisis terakhir dari database — bertahan setelah restart."""
+    data = _load_insights()
+    if data is None:
         return ok({"generated_at": None, "gaps": []})
-    return ok(_last_insights)
+    return ok(data)
 
 
 # ---------- Kampanye (alur 3: eksekusi RAG) ----------

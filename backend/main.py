@@ -24,6 +24,17 @@ FRONTEND_ORIGINS = [
 ]
 
 
+def _ensure_insight_runs(cur):
+    """Tabel hasil analisis AI — selalu dibuat IF NOT EXISTS (aman untuk
+    database yang sudah terisi; tidak pernah me-reset data)."""
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS insight_runs ("
+        "  id INT AUTO_INCREMENT PRIMARY KEY,"
+        "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+        "  payload JSON"
+        ")")
+
+
 def _init_db():
     """Muat schema.sql + seed.sql sekali saat database masih kosong.
     Aman dipanggil berulang: tabel dibuat IF NOT EXISTS, seed dicek dulu."""
@@ -37,6 +48,7 @@ def _init_db():
             autocommit=True,
         )
         with conn.cursor() as cur:
+            _ensure_insight_runs(cur)
             cur.execute("SELECT COUNT(*) FROM information_schema.tables "
                         "WHERE table_schema = DATABASE() AND table_name = 'products'")
             if cur.fetchone()[0] == 0:
