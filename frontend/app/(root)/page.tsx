@@ -54,19 +54,16 @@ export default function LandingPage() {
   const cobaDemo = async () => {
     setBusy(true);
     try {
+      // akun GUEST baru per sesi (bukan akun bersama) — aman dari vandal
       const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"}/auth/login`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: "owner@smartcommerce.test", password: "demo123" }),
-        });
+        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"}/auth/demo`,
+        { method: "POST" });
       const body = await res.json();
       if (res.ok && body.success) {
         try { localStorage.setItem("smartcommerce_token", body.data.token); } catch { /* private */ }
         window.location.href = "/dashboard";
       } else {
-        alert("Akun demo belum aktif — daftar dulu ya.");
+        alert(body?.error?.message || "Demo belum tersedia — coba daftar.");
       }
     } catch {
       alert("Tidak bisa menghubungi server.");

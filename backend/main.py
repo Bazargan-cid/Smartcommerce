@@ -91,6 +91,7 @@ def startup():
             auth_router.ensure_users_table()
             auth_router.ensure_demo_user()
             auth_router.ensure_owner_columns()
+            auth_router.purge_old_guests()
         except Exception as e:
             print(f"[auth] init gagal: {e}")
     threading.Thread(target=_start, daemon=True).start()

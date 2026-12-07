@@ -62,14 +62,14 @@ def list_customers(q: str = "", page: int = 1, limit: int = 20,
                 "FROM customers c "
                 "LEFT JOIN (SELECT customer_id, COUNT(*) AS orders_count, "
                 "           SUM(CASE WHEN status='completed' THEN total END) AS total_spent "
-                "           FROM orders GROUP BY customer_id) o ON o.customer_id = c.id "
+                "           FROM orders WHERE owner_id = %s GROUP BY customer_id) o ON o.customer_id = c.id "
                 "LEFT JOIN (SELECT m.customer_id, GROUP_CONCAT(s.name ORDER BY s.id) AS names "
                 "           FROM customer_segment_map m "
                 "           JOIN customer_segments s ON s.id = m.segment_id "
                 "           GROUP BY m.customer_id) seg ON seg.customer_id = c.id "
                 "WHERE (c.name LIKE %s OR c.email LIKE %s) AND c.owner_id = %s "
                 "ORDER BY total_spent DESC, c.id DESC LIMIT %s OFFSET %s",
-                (like, like, user["id"], limit, offset))
+                (user["id"], like, like, user["id"], limit, offset))
             rows = cur.fetchall()
     for r in rows:
         r["segments"] = [s for s in (r.pop("segments") or "").split(",") if s]
@@ -214,10 +214,10 @@ def segment_customers(segment_id: int, user: dict = Depends(get_current_user)):
                 "FROM customer_segment_map m "
                 "JOIN customers c ON c.id = m.customer_id "
                 "LEFT JOIN (SELECT customer_id, COUNT(*) AS orders_count, SUM(total) AS total_spent "
-                "           FROM orders WHERE status='completed' GROUP BY customer_id) o "
+                "           FROM orders WHERE status='completed' AND owner_id=%s GROUP BY customer_id) o "
                 "  ON o.customer_id = c.id "
-                "WHERE m.segment_id=%s AND c.owner_id=%s ORDER BY total_spent DESC",
-                (segment_id, user["id"]))
+                "WHERE m.segment_id=%s AND c.owner_id=%s AND o.owner_id=%s ORDER BY total_spent DESC",
+                (segment_id, user["id"], user["id"]))
             rows = cur.fetchall()
     return ok({"segment": seg, "customers": rows})
 

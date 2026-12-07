@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from helpers import db, ok, fail
 from metrics import compute_metrics, THRESHOLDS
-from routers.auth import get_current_user
+from routers.auth import get_current_user, ai_rate_limit
 
 router = APIRouter(tags=["ai"])
 
@@ -179,6 +179,7 @@ async def analyze_insights(days: int = THRESHOLDS["days"],
                            user: dict = Depends(get_current_user)):
     """Backend menjalankan aturan gap dari data nyata (SQL), lalu semua gap
     dijelaskan AI secara paralel. AI tidak menghitung angka."""
+    ai_rate_limit(user["id"])
     t = THRESHOLDS
 
     with db() as conn:
@@ -298,6 +299,7 @@ async def marketing_generate(body: GenerateIn,
                              user: dict = Depends(get_current_user)):
     """RAG: ambil data nyata dulu (SQL), susun prompt, baru panggil AI.
     Konteks memuat kebiasaan beli segmen (rata-rata order, belanja, produk favorit)."""
+    ai_rate_limit(user["id"])
     context = {}
     with db() as conn:
         with conn.cursor() as cur:
