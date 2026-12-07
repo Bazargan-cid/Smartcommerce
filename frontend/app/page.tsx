@@ -7,7 +7,7 @@ import {
   PieChart as RePie, Pie, Cell,
 } from "recharts";
 import {
-  Wallet, ShoppingCart, TrendingUp, TrendingDown, UserRound, Sparkles,
+  Wallet, ShoppingCart, TrendingUp, TrendingDown, UserRound, Sparkles, Database,
   ArrowRight, CircleDollarSign,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -37,20 +37,21 @@ export default function DashboardPage() {
   const [top, setTop] = useState<any[]>([]);
   const [gapCount, setGapCount] = useState(0);
   const [activeStep, setActiveStep] = useState<number | null>(2);
+  const [seeding, setSeeding] = useState(false);
   const [err, setErr] = useState("");
 
   useEffect(() => {
     const q = `days=${days}${channel ? `&channel=${channel}` : ""}`;
     api(`/analytics/summary?${q}`).then(setSummary).catch((e) => setErr(e.message));
-    api(`/analytics/revenue-trend?${q}`).then(setTrend).catch(() => {});
+    api(`/analytics/revenue-trend?${q}`).then(setTrend).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
     api(`/analytics/top-products?limit=5&days=${days === "all" ? 30 : days}`)
-      .then(setTop).catch(() => {});
+      .then(setTop).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
     if (!channel) {
-      api(`/analytics/by-channel?days=${days === "all" ? 30 : days}`).then(setByCh).catch(() => {});
+      api(`/analytics/by-channel?days=${days === "all" ? 30 : days}`).then(setByCh).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
     } else {
       setByCh([]);
     }
-    api("/insights").then((d: any) => setGapCount(d?.gaps?.length || 0)).catch(() => {});
+    api("/insights").then((d: any) => setGapCount(d?.gaps?.length || 0)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
   }, [days, channel]);
 
   const pct = (cur: number, prev: number) =>
@@ -67,7 +68,7 @@ export default function DashboardPage() {
     <>
       <div className="topbar">
         <div>
-          <h1>{greet}, Owner</h1>
+          <h1>{greet ? `${greet}, Owner` : "Dashboard"}</h1>
           <div className="sub">
             {summary
               ? `Toko kamu mencatat ${rupiah(summary.revenue)} dari ${summary.orders_count} order selesai${channel ? ` di channel ${channel}` : ""}.`
@@ -93,6 +94,43 @@ export default function DashboardPage() {
       </div>
 
       {err && <div className="card" style={{ color: "var(--danger)" }}>{err}</div>}
+
+      {summary && summary.orders_count === 0 && (
+        <div className="card" style={{ textAlign: "center", padding: 36 }}>
+          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 6 }}>
+            Belum ada data order di toko ini
+          </div>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
+            Muat data contoh (16 order historis dari laporan marketplace) untuk melihat
+            dashboard, analisis AI, dan kampanye bekerja.
+          </div>
+          <button
+            className="btn grad"
+            onClick={async () => {
+              setSeeding(true);
+              try {
+                const res = await fetch(
+                  "https://backend-production-07b8b880.up.railway.app/seed-demo",
+                  { method: "POST" },
+                );
+                const body = await res.json();
+                if (body.success) {
+                  toast.success("Data contoh dimuat — dashboard diperbarui");
+                  window.location.reload();
+                } else {
+                  toast.error(body?.error?.message || "Gagal memuat data contoh");
+                }
+              } catch {
+                toast.error("Backend tidak terhubung — coba lagi nanti");
+              }
+              setSeeding(false);
+            }}
+            disabled={seeding}
+          >
+            <Database size={15} /> {seeding ? "Memuat…" : "Muat data contoh"}
+          </button>
+        </div>
+      )}
 
       {/* Stat cards */}
       <div className="grid cols-4 stagger">

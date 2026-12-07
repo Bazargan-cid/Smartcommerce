@@ -27,7 +27,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"}/insights`)
       .then((r) => r.json())
       .then((b) => setGapCount(b?.data?.gaps?.length ?? 0))
-      .catch(() => {});
+      .catch(() => {});  // gap count opsional — diam di shell agar tidak spam toast
   }, [path]);
 
   return (

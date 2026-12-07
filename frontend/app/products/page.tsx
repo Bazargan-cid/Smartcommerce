@@ -33,7 +33,7 @@ function ProductsInner() {
     const t = setTimeout(load, 250);
     return () => clearTimeout(t);
   }, [q, catFilter]);
-  useEffect(() => { api("/categories").then(setCats).catch(() => {}); }, []);
+  useEffect(() => { api("/categories").then(setCats).catch((e: any) => toast.error("Gagal memuat kategori: " + (e?.message || ""))); }, []);
 
   const visible = (rows || []).filter((p) => (lowOnly ? p.stock <= LOW_STOCK : true));
 

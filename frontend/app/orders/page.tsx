@@ -124,14 +124,14 @@ function OrdersInner() {
 function OrderDrawer({ id, onClose }: any) {
   const [orders, setOrders] = useState<any>(null);
   useEffect(() => {
-    api(`/customers/${null}`).catch(() => {});
+    api(`/customers/${null}`).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
     api("/orders?limit=100").then((d: any) => {
       const all: any[] = d.rows;
       // ambil detail via list; cari yang cocok + items dari endpoint pelanggan tidak tersedia
       const o = all.find((x) => x.id === id);
       setOrders(o);
-    }).catch(() => {});
-    api(`/customers/${1}/orders`).catch(() => {});
+    }).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api(`/customers/${1}/orders`).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
   }, [id]);
   return (
     <>
@@ -228,8 +228,8 @@ function NewOrderWizard({ onClose, onCreated }: any) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api("/customers?limit=100").then((d: any) => setCustomers(d.rows)).catch(() => {});
-    api("/products?limit=100").then((d: any) => setProducts(d.rows)).catch(() => {});
+    api("/customers?limit=100").then((d: any) => setCustomers(d.rows)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api("/products?limit=100").then((d: any) => setProducts(d.rows)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
   }, []);
 
   const total = items.reduce((s, it) => {

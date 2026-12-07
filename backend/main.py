@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from helpers import db
 from routers import customers, products, orders, ai
 
 load_dotenv()
@@ -88,6 +89,63 @@ def startup():
 @app.get("/")
 def root():
     return {"success": True, "data": {"app": "SmartCommerce AI", "status": "running"}}
+
+
+@app.post("/seed-demo")
+def seed_demo():
+    """Muat sample_orders.csv untuk demo pada database kosong (public,
+    sekali pakai — aman karena hanya INSERT order historis + recalc segmen)."""
+    import csv
+    from metrics import recalc_segments
+    csv_path = "seed/sample_orders.csv"
+    if not os.path.exists(csv_path):
+        return {"success": False, "error": {"code": "NOT_FOUND",
+                "message": "sample_orders.csv tidak ditemukan"}}
+    rows = list(csv.DictReader(open(csv_path, encoding="utf-8")))
+    grouped: dict[str, list[dict]] = {}
+    for r in rows:
+        ref = (r.get("order_ref") or "").strip()
+        if ref:
+            grouped.setdefault(ref, []).append(r)
+    imported = 0
+    with db() as conn:
+        for ref, rrows in grouped.items():
+            head = rrows[0]
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT id FROM customers WHERE id=%s",
+                                (int(head["customer_id"]),))
+                    if not cur.fetchone():
+                        continue
+                    merged: dict[int, int] = {}
+                    for r in rrows:
+                        merged[int(r["product_id"])] =                             merged.get(int(r["product_id"]), 0) + int(r["quantity"])
+                    total = 0
+                    items = []
+                    for pid, qty in merged.items():
+                        cur.execute("SELECT price FROM products WHERE id=%s", (pid,))
+                        p = cur.fetchone()
+                        if not p:
+                            continue
+                        total += p["price"] * qty
+                        items.append((pid, qty, p["price"]))
+                    cur.execute(
+                        "INSERT INTO orders (customer_id, channel, status, total, created_at) "
+                        "VALUES (%s,%s,%s,%s,%s)",
+                        (int(head["customer_id"]), head.get("channel") or "manual",
+                         head.get("status") or "completed", total,
+                         head.get("created_at") or None))
+                    oid = cur.lastrowid
+                    for pid, qty, price in items:
+                        cur.execute(
+                            "INSERT INTO order_items (order_id, product_id, quantity, "
+                            "unit_price) VALUES (%s,%s,%s,%s)", (oid, pid, qty, price))
+                imported += 1
+            except Exception:
+                continue
+        with conn.cursor() as cur:
+            recalc_segments(cur)
+    return {"success": True, "data": {"imported": imported}}
 
 
 app.include_router(customers.router, prefix="/api")

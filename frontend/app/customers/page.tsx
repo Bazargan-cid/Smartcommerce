@@ -240,8 +240,8 @@ function ProfileDrawer({ id, onClose }: any) {
   const [orders, setOrders] = useState<any[] | null>(null);
 
   useEffect(() => {
-    api(`/customers/${id}`).then(setC).catch(() => {});
-    api(`/customers/${id}/orders`).then(setOrders).catch(() => {});
+    api(`/customers/${id}`).then(setC).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api(`/customers/${id}/orders`).then(setOrders).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
   }, [id]);
 
   const totalSpent = (orders || [])

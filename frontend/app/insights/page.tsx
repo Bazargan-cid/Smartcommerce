@@ -53,7 +53,7 @@ export default function InsightsPage() {
     }).catch(() => analyze());
   }, []);
 
-  const loadCampaigns = () => api("/campaigns").then(setCampaigns).catch(() => {});
+  const loadCampaigns = () => api("/campaigns").then(setCampaigns).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
   useEffect(() => { if (tab === "history") loadCampaigns(); }, [tab]);
 
   const gaps = (data?.gaps || [])
@@ -327,8 +327,8 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    api("/products?limit=100").then((d: any) => setProducts(d.rows)).catch(() => {});
-    api("/segments").then((list: any[]) => setSegments(list)).catch(() => {});
+    api("/products?limit=100").then((d: any) => setProducts(d.rows)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
+    api("/segments").then((list: any[]) => setSegments(list)).catch((e: any) => toast.error("Backend tidak terhubung: " + (e?.message || "coba lagi")));
   }, []);
 
   // cocokkan segmen berdasarkan NAMA (bagian 4)
