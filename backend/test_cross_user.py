@@ -149,10 +149,10 @@ else:
 print("\n=== 6. Kategori Umum otomatis untuk B ===")
 _, r = call("GET", "/api/categories", B, expect=200, label="B categories")
 names = [c["name"] for c in r["data"]]
-if "Umum" in names:
-    PASS += 1; print("  PASS kategori Umum ada untuk B")
+if "General" in names:
+    PASS += 1; print("  PASS default category exists for B")
 else:
-    FAIL.append(f"kategori Umum tidak ada: {names}")
+    FAIL.append(f"default category missing: {names}")
 
 print("\n=== 7. Register validasi ===")
 call("POST", "/api/auth/register", body={

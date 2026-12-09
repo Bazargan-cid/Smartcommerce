@@ -1,0 +1,8 @@
+﻿Shopee Order Report (Standard Format)
+No. Pesanan,Waktu Pesanan Dibuat,Username Pembeli,No. HP Pembeli,Email Pembeli,Nama Produk,Jumlah,Harga Satuan,Status Pesanan,SKU Induk
+ID240101,2026-11-05 10:30:00,budi_seller,0812345678,budi@example.com,Serum Vitamin C,2,149000,SHIPPED,SKN-001
+ID240101,2026-11-05 10:30:00,budi_seller,0812345678,budi@example.com,Clay Mask,1,89000,SHIPPED,SKN-018
+ID240102,2026-11-06 11:00:00,ayu_store,08991234567,ayu@example.com,Rosewater Toner,1,70000,COMPLETED,SKN-022
+ID240103,2026-11-07 09:15:00,rina_b,0811122233,rina@example.com,Oil Cleanser,3,95000,COMPLETED,SKN-015
+ID240104,2026-11-08 16:45:00,agus_p,0855123456,agus@example.com,Sunscreen SPF 50,1,59000,CANCELLED,SKN-006
+ID240105,2026-11-09 14:20:00,ayu_store,08991234567,ayu@example.com,Sheet Mask,2,60000,TO_SHIP,SKN-019

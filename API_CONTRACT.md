@@ -47,6 +47,25 @@ Muat data contoh (6 produk, 5 pelanggan, 16 order) **hanya untuk toko milik pema
 hanya membaca/menulis data milik user login (`owner_id`). User A tidak bisa melihat
 data user B.
 
+## Marketplace Import (per-owner)
+
+Three-step flow for importing real Shopee/Tokopedia/Lazada seller-center reports:
+
+| Endpoint | Method | Fungsi |
+|---|---|---|
+| `/api/imports/preview` | POST (file) | detect encoding/delimiter/header, guess channel + column mapping, 5 sample rows |
+| `/api/imports/dry-run` | POST (file + `body` Form JSON `{channel, mapping}`) | validate whole file — nothing written; returns valid/skipped/errors + new products/customers count |
+| `/api/imports/confirm` | POST (file + `body` Form JSON) | commit; dedup by `external_order_id`; segments recalculated; mapping saved |
+| `/api/imports/mappings/{channel}` | GET/PUT | last saved column mapping per owner+channel |
+| `/api/imports/errors.csv?token=` | GET | download dry-run/confirm error rows as CSV |
+
+Rules: statuses normalized (Shopee/Tokopedia/Lazada → pending/paid/shipped/completed/cancelled);
+products matched by SKU then name (new ones created); customers by email → phone → name;
+re-importing the same file adds zero duplicates; historical orders never reduce stock;
+max 5 MB / 20,000 rows.
+
+Legacy `POST /api/orders/import` (sample_orders.csv format) tetap berfungsi.
+
 ## Member 1 — Customers
 
 ### `GET /customers?q=<search>&page=1&limit=20`

@@ -74,6 +74,7 @@ CREATE TABLE orders (
   customer_id INT NOT NULL,
   channel VARCHAR(20) NOT NULL DEFAULT 'manual', -- shopee, tokopedia, lazada, manual
   status ENUM('pending','paid','shipped','completed','cancelled') NOT NULL DEFAULT 'pending',
+  external_order_id VARCHAR(100) NULL,
   total DECIMAL(12,2) NOT NULL DEFAULT 0,        -- dihitung backend dari harga di products
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -131,6 +132,19 @@ INSERT INTO customer_segments (name, description) VALUES
   ('aktif',        'Ada order baru dalam 30 hari'),
   ('tidak_aktif',  'Tidak order lebih dari 90 hari'),
   ('baru',         'Belum pernah order');
+
+-- ============================================================
+-- Impor laporan marketplace (per-owner)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS import_mappings (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  owner_id INT NOT NULL,
+  channel VARCHAR(20) NOT NULL,
+  mapping JSON NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_import_mappings_owner_channel (owner_id, channel)
+);
 
 -- ============================================================
 -- Auth (login) — dibuat IF NOT EXISTS juga saat startup

@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from helpers import db
 from routers import auth as auth_router
-from routers import customers, products, orders, ai
+from routers import customers, products, orders, ai, imports as imports_router
 
 load_dotenv()
 
@@ -94,6 +94,14 @@ def startup():
             auth_router.purge_old_guests()
         except Exception as e:
             print(f"[auth] init failed: {e}")
+        try:
+            from import_engine import ensure_import_tables
+            with db() as conn:
+                with conn.cursor() as cur:
+                    ensure_import_tables(cur)
+            print("[imports] tables ready")
+        except Exception as e:
+            print(f"[imports] init failed: {e}")
     threading.Thread(target=_start, daemon=True).start()
 
 
@@ -227,3 +235,4 @@ app.include_router(customers.router, prefix="/api", dependencies=_protected)
 app.include_router(products.router, prefix="/api", dependencies=_protected)
 app.include_router(orders.router, prefix="/api", dependencies=_protected)
 app.include_router(ai.router, prefix="/api", dependencies=_protected)
+app.include_router(imports_router.router, prefix="/api", dependencies=_protected)

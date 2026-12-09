@@ -55,6 +55,13 @@ kosong) atau **Coba demo** (`owner@smartcommerce.test` / `demo123`, data contoh 
 Setiap akun = toko sendiri (data terpisah per user). Toko baru bisa memuat data contoh
 dari dashboard ("Muat data contoh") untuk melihat semua fitur bekerja.
 
+## Impor laporan marketplace asli
+
+Halaman **Orders → Import CSV** menjalankan wizard 3 langkah: unggah → perbaiki
+pemetaan kolom (auto-detect Shopee/Tokopedia/Lazada) → dry-run → konfirmasi.
+Impor ulang file yang sama tidak menduplikasi order (cocok berdasarkan order id).
+Pemetaan kolom tersimpan per toko per channel. Uji parser: `python test_importer.py`.
+
 ## Impor CSV untuk demo
 
 - Order (laporan marketplace): `backend/seed/sample_orders.csv` via halaman Order →

@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiUpload, rupiah, fmtDate, CHANNELS, STATUSES, NEXT_STATUS, API_URL } from "@/lib/api";
+import { getToken } from "@/lib/auth";
 
 const STATUS_COLOR: Record<string, string> = {
   pending: "st-pending", paid: "st-paid", shipped: "st-shipped",
@@ -200,29 +201,297 @@ function OrderDrawer({ id, onClose }: any) {
 }
 
 function CsvImportButton({ onDone }: any) {
-  const ref = useState<HTMLInputElement | null>(null)[0] ? null : null;
-  const inputRef = { current: null as HTMLInputElement | null };
+  const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="btn" onClick={() => {
-        const el = document.querySelector<HTMLInputElement>('input[data-csv="orders"]');
-        el?.click();
-      }}>
+      <button className="btn" onClick={() => setOpen(true)}>
         <Upload size={15} /> Import CSV
       </button>
-      <input data-csv="orders" type="file" accept=".csv" hidden onChange={async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const fd = new FormData();
-        fd.append("file", file);
-        try {
-          const body = await apiUpload<any>("/orders/import", fd);
-          toast.success(`Impor selesai: ${body.imported} order (segmen dihitung ulang)`);
-          onDone();
-        } catch (e: any) { toast.error(e.message || "Impor gagal"); }
-        e.target.value = "";
-      }} />
+      {open && (
+        <MarketplaceImportWizard
+          onClose={() => setOpen(false)}
+          onDone={() => { setOpen(false); onDone(); }}
+        />
+      )}
     </>
+  );
+}
+
+/* 3-step marketplace import wizard: preview -> dry-run -> confirm */
+function MarketplaceImportWizard({ onClose, onDone }: any) {
+  const [step, setStep] = useState(1);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  // step 1 data
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [channel, setChannel] = useState("shopee");
+  const [mapping, setMapping] = useState<any>({});
+  const [sampleRows, setSampleRows] = useState<any[]>([]);
+  const [savedMapping, setSavedMapping] = useState(false);
+  // step 2 data
+  const [summary, setSummary] = useState<any>(null);
+
+  const FIELDS = [
+    ["order_id", "Order ID *"], ["order_date", "Order date *"],
+    ["status", "Status *"], ["quantity", "Quantity *"],
+    ["product_name", "Product name *"],
+    ["sku", "SKU"], ["unit_price", "Unit price"],
+    ["customer_name", "Customer name"], ["customer_email", "Customer email"],
+    ["customer_phone", "Customer phone"],
+  ];
+  const CHANNELS = ["shopee", "tokopedia", "lazada", "generic"];
+
+  const postForm = async (path: string, extra?: Record<string, string>) => {
+    const fd = new FormData();
+    fd.append("file", file as File);
+    if (extra) for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+    const res = await fetch(`${API_URL}${path}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getToken()}` },
+      body: fd,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.success === false) {
+      throw new Error(body?.detail?.error?.message || body?.error?.message || "Request failed");
+    }
+    return body.data;
+  };
+
+  const runPreview = async (f: File) => {
+    setFile(f);
+    setBusy(true);
+    setErr("");
+    try {
+      const d = await postForm("/imports/preview");
+      setHeaders(d.headers);
+      setMapping(d.mapping || {});
+      setChannel(d.channel_guess || "generic");
+      setSampleRows(d.sample_rows || []);
+      setSavedMapping(!!d.mapping_saved);
+      setStep(2);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+    setBusy(false);
+  };
+
+  const runDryRun = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const d = await postForm("/imports/dry-run", {
+        body: JSON.stringify({ channel, mapping }),
+      });
+      setSummary(d);
+      setStep(3);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+    setBusy(false);
+  };
+
+  const runConfirm = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const d = await postForm("/imports/confirm", {
+        body: JSON.stringify({ channel, mapping }),
+      });
+      toast.success(`Imported ${d.committed} orders — segments recalculated`);
+      onDone();
+    } catch (e: any) {
+      toast.error(e.message);
+      onClose();
+    }
+  };
+
+  const downloadErrors = (token: string) => {
+    window.open(`${API_URL}/imports/errors.csv?token=${token}`, "_blank");
+  };
+
+  return (
+    <div className="card">
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12 }}>
+        <h3 style={{ fontWeight: 800 }}>
+          Import marketplace report — step {step} of 3
+        </h3>
+        <button className="btn ghost small" onClick={onClose} aria-label="Close import">
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
+        {[1, 2, 3].map((s) => (
+          <div key={s} style={{
+            height: 5, flex: 1, borderRadius: 99,
+            background: step >= s ? "linear-gradient(90deg,#6366f1,#8b5cf6)" : "#e2e8f0",
+          }} />
+        ))}
+      </div>
+      {err && (
+        <div role="alert" style={{
+          background: "var(--danger-soft)", color: "var(--danger)",
+          border: "1px solid #fecaca", borderRadius: 11, padding: "10px 13px",
+          fontSize: 13, fontWeight: 600, marginBottom: 12,
+        }}>{err}</div>
+      )}
+
+      {step === 1 && (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div className="muted" style={{ fontSize: 13 }}>
+            Upload an order report CSV exported from Shopee / Tokopedia / Lazada
+            seller center. We auto-detect the format — you can fix the column
+            mapping on the next step.
+          </div>
+          <div
+            onClick={() => document.querySelector<HTMLInputElement>('input[data-imp]')?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const f = e.dataTransfer.files?.[0];
+              if (f) runPreview(f);
+            }}
+            style={{
+              border: "2px dashed var(--border)", borderRadius: 12,
+              background: "#fafbff", textAlign: "center",
+              padding: "28px 16px", cursor: "pointer",
+            }}
+          >
+            <Upload size={22} style={{ color: "var(--grad-1)", marginBottom: 6 }} aria-hidden="true" />
+            <div style={{ fontWeight: 700 }}>Drop the CSV here, or click to browse</div>
+            <div className="muted" style={{ fontSize: 12 }}>max 5 MB / 20,000 rows • CSV only</div>
+          </div>
+          <input data-imp type="file" accept=".csv" hidden onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) runPreview(f);
+            e.target.value = "";
+          }} />
+          {busy && <div className="muted">Analyzing file…</div>}
+        </div>
+      )}
+
+      {step === 2 && (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span className="muted" style={{ fontSize: 12, fontWeight: 700 }}>CHANNEL</span>
+            {CHANNELS.map((c) => (
+              <button key={c} className={`pill ${channel === c ? "on" : ""}`}
+                onClick={() => setChannel(c)}>{c}</button>
+            ))}
+            {savedMapping && (
+              <span className="chip" style={{ background: "#ecfdf5", color: "#047857" }}>
+                saved mapping applied
+              </span>
+            )}
+          </div>
+
+          <div style={{ fontSize: 12, color: "var(--muted)", fontWeight: 700 }}>
+            COLUMN MAPPING — fields marked * are required
+          </div>
+          <div className="grid cols-2" style={{ gap: 10 }}>
+            {FIELDS.map(([field, label]) => (
+              <label className="field" key={field}>{label}
+                <select
+                  value={mapping[field] ?? ""}
+                  onChange={(e) => setMapping({
+                    ...mapping, [field]: e.target.value === "" ? undefined : Number(e.target.value),
+                  })}
+                >
+                  <option value="">— not mapped —</option>
+                  {headers.map((h, i) => (
+                    <option key={i} value={i}>{h}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+
+          <div style={{ fontSize: 12, color: "var(--muted)", fontWeight: 700 }}>
+            PREVIEW — first 5 rows
+          </div>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ fontSize: 12 }}>
+              <thead>
+                <tr>{headers.slice(0, 8).map((h, i) => <th key={i}>{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {sampleRows.map((r, i) => (
+                  <tr key={i}>
+                    {headers.slice(0, 8).map((_, j) => (
+                      <td key={j} className="muted">{String(r[j] ?? "")}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn" onClick={() => setStep(1)}>Back</button>
+            <button className="btn grad" onClick={runDryRun} disabled={busy}>
+              {busy ? "Validating…" : "Validate (dry-run)"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 3 && summary && (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div className="grid cols-4" style={{ gap: 10 }}>
+            <div className="card" style={{ padding: 14 }}>
+              <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>VALID ORDERS</div>
+              <div className="num" style={{ fontWeight: 800, fontSize: 20 }}>{summary.valid}</div>
+            </div>
+            <div className="card" style={{ padding: 14 }}>
+              <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>ALREADY IMPORTED</div>
+              <div className="num" style={{ fontWeight: 800, fontSize: 20 }}>{summary.skipped_duplicate}</div>
+            </div>
+            <div className="card" style={{ padding: 14 }}>
+              <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>NEW PRODUCTS</div>
+              <div className="num" style={{ fontWeight: 800, fontSize: 20 }}>{summary.new_products}</div>
+            </div>
+            <div className="card" style={{ padding: 14 }}>
+              <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>NEW CUSTOMERS</div>
+              <div className="num" style={{ fontWeight: 800, fontSize: 20 }}>{summary.new_customers}</div>
+            </div>
+          </div>
+
+          {summary.errors?.length > 0 && (
+            <div className="card" style={{ padding: 14, background: "var(--danger-soft)",
+              border: "1px solid #fecaca" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+                <b style={{ color: "var(--danger)" }}>
+                  {summary.errors.length} rows with errors (they will be skipped)
+                </b>
+                {summary.errors_token && (
+                  <button className="btn small" onClick={() => downloadErrors(summary.errors_token)}>
+                    Download errors.csv
+                  </button>
+                )}
+              </div>
+              {summary.errors.slice(0, 5).map((e: any, i: number) => (
+                <div key={i} className="muted" style={{ fontSize: 12.5 }}>
+                  Row {e.row}: {e.reason}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+            Importing historical orders does <b>not</b> reduce stock. Products and
+            customers that don&apos;t exist yet will be created. Re-importing the
+            same file adds no duplicates (matched by order id).
+          </div>
+
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn" onClick={() => setStep(2)} disabled={busy}>Back</button>
+            <button className="btn grad" onClick={runConfirm} disabled={busy}>
+              {busy ? "Importing…" : `Import ${summary.valid} orders`}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
