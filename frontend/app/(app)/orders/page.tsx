@@ -85,7 +85,7 @@ function OrdersInner() {
           <table>
             <thead>
               <tr>
-                <th>#</th><th>Pelanggan</th><th>Channel</th><th>Status</th>
+                <th>#</th><th>Customer</th><th>Channel</th><th>Status</th>
                 <th className="right">Total</th><th>Date</th><th>Aksi</th>
               </tr>
             </thead>
@@ -551,7 +551,7 @@ function NewOrderWizard({ onClose, onCreated }: any) {
 
       {step === 1 && (
         <div style={{ display: "grid", gap: 12, maxWidth: 440 }}>
-          <label className="field">Pelanggan
+          <label className="field">Customer
             <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Pick a customer…</option>
               {customers.map((c) => (

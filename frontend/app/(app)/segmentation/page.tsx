@@ -151,7 +151,7 @@ export default function SegmentationPage() {
           </div>
           <table>
             <thead>
-              <tr><th>Pelanggan</th><th>Email</th>
+              <tr><th>Customer</th><th>Email</th>
                 <th className="right">Order</th><th className="right">Total spend</th></tr>
             </thead>
             <tbody>

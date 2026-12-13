@@ -19,7 +19,7 @@ const CH_COLOR: Record<string, string> = {
 };
 
 const LOOP = [
-  { label: "Store data", desc: "Pelanggan, produk, dan orders masuk dari semua channel — CRM, katalog, dan orders adalah sumber data." },
+  { label: "Store data", desc: "Customers, products, and orders from every channel — CRM, catalog, and orders are the data source." },
   { label: "Compute metrics", desc: "The backend computes revenue, best sellers, repeat purchase, and cancellations with SQL — exact numbers, not guesses." },
   { label: "Detect gaps", desc: "Rules + thresholds scan for 7 gap types: dead stock, near-out best sellers, inactive customers, and more." },
   { label: "AI recommends", desc: "AI reads the real gap data (RAG), explains the risk, and suggests one concrete action." },
@@ -69,8 +69,8 @@ export default function DashboardPage() {
   const [greet, setGreet] = useState("");
   useEffect(() => {
     const hour = new Date().getHours();
-    setGreet(hour < 11 ? "Good morning" : hour < 15 ? "Selamat siang"
-      : hour < 19 ? "Selamat sore" : "Selamat malam");
+    setGreet(hour < 11 ? "Good morning" : hour < 15 ? "Good afternoon"
+      : hour < 19 ? "Good evening" : "Good night");
   }, []);
 
   return (
@@ -110,8 +110,8 @@ export default function DashboardPage() {
             Welcome to {nameToko || "your new store"}! 🎉
           </div>
           <div className="muted" style={{ fontSize: 13.5, marginBottom: 18, lineHeight: 1.55 }}>
-            Toko ini masih kosong — mulai dari salah satu langkah di bawah, atau muat
-            data contoh untuk melihat semua fitur bekerja.
+            This store is still empty — start with one of the steps below, or load
+            sample data to see every feature working.
           </div>
           <div className="grid cols-3" style={{ textAlign: "left", marginBottom: 18 }}>
             <Link href="/products" className="card lift" style={{ textDecoration: "none", color: "inherit", padding: 16 }}>
@@ -148,7 +148,7 @@ export default function DashboardPage() {
             }}
             disabled={seeding}
           >
-            <Database size={15} /> {seeding ? "Memuat…" : "Load sample data"}
+            <Database size={15} /> {seeding ? "Loading…" : "Load sample data"}
           </button>
         </div>
       )}

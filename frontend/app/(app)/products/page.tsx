@@ -44,7 +44,7 @@ function ProductsInner() {
       const body = await apiUpload<any>("/products/import", fd);
       toast.success(`${body.imported} products imported`);
       load();
-    } catch { toast.error("Impor gagal — periksa koneksi backend"); }
+    } catch { toast.error("Import failed — check the backend connection"); }
   };
 
   return (

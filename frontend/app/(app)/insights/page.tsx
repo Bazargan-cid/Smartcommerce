@@ -409,7 +409,7 @@ function CampaignComposer({ prefill, onClose, onSaved }: any) {
             <label className="field">Goal
               <input value={f.goal} onChange={(e) => setF({ ...f, goal: e.target.value })} />
             </label>
-            <label className="field">Produk
+            <label className="field">Product
               <select value={f.product_id} onChange={(e) => setF({ ...f, product_id: e.target.value })}>
                 <option value="">All products</option>
                 {products.map((p: any) => (
