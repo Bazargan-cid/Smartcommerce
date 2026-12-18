@@ -289,29 +289,39 @@ def analytics_summary(days: str = "30", channel: str = "",
     return ok(data)
 
 
+def _days_param(days: str = "30") -> int:
+    """Terima 'all' / angka — 'all' dipetakan ke 365 (grafik 1 tahun)."""
+    if days == "all":
+        return 365
+    try:
+        return max(1, min(int(days), 3650))
+    except ValueError:
+        return 30
+
+
 @router.get("/analytics/by-channel")
-def analytics_by_channel(days: int = 30,
+def analytics_by_channel(days: str = "30",
                          user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor() as cur:
-            rows = by_channel_data(cur, days, user["id"])
+            rows = by_channel_data(cur, _days_param(days), user["id"])
     return ok(rows)
 
 
 @router.get("/analytics/revenue-trend")
-def analytics_revenue_trend(days: int = 30, channel: str = "",
+def analytics_revenue_trend(days: str = "30", channel: str = "",
                                user: dict = Depends(get_current_user)):
-    """Revenue harian; tanggal kosong diisi 0."""
+    """Revenue harian; tanggal kosong diisi 0. Terima 'all' (365 hari)."""
     if channel and channel not in VALID_CHANNELS:
         raise HTTPException(400, detail=fail("VALIDATION_ERROR", "invalid channel"))
     with db() as conn:
         with conn.cursor() as cur:
-            rows = revenue_trend_data(cur, days, channel or None, user["id"])
+            rows = revenue_trend_data(cur, _days_param(days), channel or None, user["id"])
     return ok(rows)
 
 
 @router.get("/analytics/top-products")
-def top_products(limit: int = 5, days: int = 30,
+def top_products(limit: int = 5, days: str = "30",
                  user: dict = Depends(get_current_user)):
     with db() as conn:
         with conn.cursor() as cur:
@@ -323,7 +333,7 @@ def top_products(limit: int = 5, days: int = 30,
                 "JOIN products p ON p.id = oi.product_id "
                 "WHERE o.created_at >= NOW() - INTERVAL %s DAY AND o.owner_id = %s "
                 "GROUP BY oi.product_id, p.name ORDER BY sold DESC LIMIT %s",
-                (days, user["id"], min(limit, 50)))
+                (_days_param(days), user["id"], min(limit, 50)))
             rows = cur.fetchall()
     for r in rows:
         r["sold"], r["revenue"] = int(r["sold"]), float(r["revenue"])
@@ -331,9 +341,9 @@ def top_products(limit: int = 5, days: int = 30,
 
 
 @router.get("/analytics/metrics")
-def analytics_metrics(days: int = 30, user: dict = Depends(get_current_user)):
+def analytics_metrics(days: str = "30", user: dict = Depends(get_current_user)):
     """Metrik untuk deteksi gap (dipakai M4) — memakai metrics.py bersama."""
     with db() as conn:
         with conn.cursor() as cur:
-            m = compute_metrics(cur, days, user["id"])
+            m = compute_metrics(cur, _days_param(days), user["id"])
     return ok(m)
