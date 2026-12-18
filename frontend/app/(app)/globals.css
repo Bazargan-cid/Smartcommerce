@@ -481,3 +481,14 @@ kbd{
   box-shadow:0 0 0 3px rgba(99,102,241,.12);
 }
 .search-bar input{border:none;background:transparent;padding:0;flex:1;outline:none;font-size:13.5px;}
+
+/* ---------- Top navbar layout overrides ---------- */
+.desktop-nav { display: flex !important; }
+@media (max-width: 860px) {
+  .desktop-nav { display: none !important; }
+  .menu-btn { display: inline-flex !important; }
+  .search-hint { display: none; }
+}
+@media (min-width: 861px) {
+  .menu-btn { display: none !important; }
+}

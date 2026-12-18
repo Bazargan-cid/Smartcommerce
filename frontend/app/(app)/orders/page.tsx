@@ -136,14 +136,10 @@ function OrdersInner() {
 function OrderDrawer({ id, onClose }: any) {
   const [orders, setOrders] = useState<any>(null);
   useEffect(() => {
-    api(`/customers/${null}`).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
-    api("/orders?limit=100").then((d: any) => {
-      const all: any[] = d.rows;
-      // fetch detail from the list; items come from the order rows
-      const o = all.find((x) => x.id === id);
-      setOrders(o);
-    }).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
-    api(`/customers/${1}/orders`).catch((e: any) => toast.error("Backend unreachable: " + (e?.message || "try again")));
+    api("/orders?limit=200").then((d: any) => {
+      const o = (d.rows as any[]).find((x) => x.id === id);
+      setOrders(o ?? null);
+    }).catch((e: any) => toast.error(e?.message || "Failed to load order"));
   }, [id]);
   return (
     <>
@@ -151,7 +147,7 @@ function OrderDrawer({ id, onClose }: any) {
       <div className="slidepanel open">
         <div className="head">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <b style={{ fontSize: 16 }}>Order #${id} details</b>
+            <b style={{ fontSize: 16 }}>Order #{id} details</b>
             <button onClick={onClose} aria-label="Close details"
               style={{ background: "none", border: "none", color: "#fff", cursor: "pointer" }}>
               <X size={20} aria-hidden="true" />

@@ -263,7 +263,7 @@ function ProfileeeDrawer({ id, onClose }: any) {
       <div className="slidepanel open">
         <div className="head">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <b style={{ fontSize: 16 }}>Customer Profileee</b>
+            <b style={{ fontSize: 16 }}>Customer Profile</b>
             <button onClick={onClose} aria-label="Close profile"
               style={{ background: "none", border: "none", color: "#fff", cursor: "pointer" }}>
               <X size={20} aria-hidden="true" />
@@ -303,7 +303,7 @@ function ProfileeeDrawer({ id, onClose }: any) {
                   <div className="num" style={{ fontWeight: 800, fontSize: 18 }}>{rupiah(totalSpent)}</div>
                 </div>
                 <div className="card" style={{ padding: 14 }}>
-                  <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>TOTAL ORDERSSSS</div>
+                  <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>TOTAL ORDERS</div>
                   <div className="num" style={{ fontWeight: 800, fontSize: 18 }}>{orders.length}</div>
                 </div>
               </div>
