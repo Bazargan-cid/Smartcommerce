@@ -6,3 +6,4 @@ python-multipart
 python-dotenv
 bcrypt
 PyJWT
+cryptography

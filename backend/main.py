@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from helpers import db
 from routers import auth as auth_router
 from routers import customers, products, orders, ai, imports as imports_router
+from routers import ingest as ingest_router
 
 load_dotenv()
 
@@ -108,6 +109,12 @@ def startup():
             print("[connectors] tables ready")
         except Exception as e:
             print(f"[connectors] init failed: {e}")
+        try:
+            from sync_engine import start_scheduler
+            start_scheduler()
+            print("[sync] scheduler ready")
+        except Exception as e:
+            print(f"[sync] scheduler failed: {e}")
     threading.Thread(target=_start, daemon=True).start()
 
 
@@ -242,3 +249,6 @@ app.include_router(products.router, prefix="/api", dependencies=_protected)
 app.include_router(orders.router, prefix="/api", dependencies=_protected)
 app.include_router(ai.router, prefix="/api", dependencies=_protected)
 app.include_router(imports_router.router, prefix="/api", dependencies=_protected)
+# ingest router: /keys, /settings, /channels use owner-auth per route;
+# /v1/ingest/orders uses X-Api-Key (external systems) - no _protected
+app.include_router(ingest_router.router, prefix="/api")

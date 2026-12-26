@@ -120,6 +120,31 @@ def ensure_connector_tables(cur):
     if not _column_exists(cur, "orders", "currency"):
         cur.execute("ALTER TABLE orders ADD COLUMN currency CHAR(3) NULL")
 
+    # sku jadi nullable (produk impor tanpa SKU; match via name)
+    cur.execute(
+        "SELECT IS_NULLABLE AS n FROM information_schema.columns "
+        "WHERE table_schema = DATABASE() AND table_name = 'products' "
+        "AND column_name = 'sku'")
+    row = cur.fetchone()
+    if row and row["n"] == "NO":
+        try:
+            cur.execute("ALTER TABLE products MODIFY sku VARCHAR(50) NULL")
+        except Exception:
+            pass
+
+    # email jadi nullable (buyers marketplace tanpa email; UNIQUE per-owner
+    # sudah menjamin integritas untuk email non-NULL)
+    cur.execute(
+        "SELECT IS_NULLABLE AS n FROM information_schema.columns "
+        "WHERE table_schema = DATABASE() AND table_name = 'customers' "
+        "AND column_name = 'email'")
+    row = cur.fetchone()
+    if row and row["n"] == "NO":
+        try:
+            cur.execute("ALTER TABLE customers MODIFY email VARCHAR(150) NULL")
+        except Exception:
+            pass
+
     if not _column_exists(cur, "customers", "external_id"):
         cur.execute("ALTER TABLE customers ADD COLUMN external_id VARCHAR(100) NULL")
     if not _index_exists(cur, "customers", "idx_customers_external"):
