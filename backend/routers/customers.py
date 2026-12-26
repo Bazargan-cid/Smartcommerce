@@ -216,8 +216,8 @@ def segment_customers(segment_id: int, user: dict = Depends(get_current_user)):
                 "LEFT JOIN (SELECT customer_id, COUNT(*) AS orders_count, SUM(total) AS total_spent "
                 "           FROM orders WHERE status='completed' AND owner_id=%s GROUP BY customer_id) o "
                 "  ON o.customer_id = c.id "
-                "WHERE m.segment_id=%s AND c.owner_id=%s AND o.owner_id=%s ORDER BY total_spent DESC",
-                (segment_id, user["id"], user["id"]))
+                "WHERE m.segment_id=%s AND c.owner_id=%s ORDER BY total_spent DESC",
+                (user["id"], segment_id, user["id"]))
             rows = cur.fetchall()
     return ok({"segment": seg, "customers": rows})
 

@@ -1,0 +1,58 @@
+services:
+  - type: web
+    name: smartcommerce-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: DB_HOST
+        fromDatabase:
+          name: smartcommerce-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: smartcommerce-db
+          property: port
+      - key: DB_USER
+        fromDatabase:
+          name: smartcommerce-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: smartcommerce-db
+          property: password
+      - key: DB_NAME
+        fromDatabase:
+          name: smartcommerce-db
+          property: database
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRE_HOURS
+        value: "12"
+      - key: DEMO_USER_EMAIL
+        value: owner@smartcommerce.test
+      - key: DEMO_USER_PASSWORD
+        value: demo123
+      - key: DEMO_USER_NAME
+        value: "Owner Demo"
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_BASE_URL
+        value: https://api.ilmu.ai/v1
+      - key: AI_MODEL
+        value: ilmu-glm-5.3
+      - key: CREDENTIALS_ENC_KEY
+        sync: false
+      - key: SYNC_ENABLED
+        value: "false"
+      - key: SYNC_INTERVAL_MINUTES
+        value: "360"
+
+databases:
+  - name: smartcommerce-db
+    databaseName: smartcommerce
+    plan: free
+    region: singapore

@@ -1,9 +1,9 @@
-import { Plus_Jakarta_Sans } from "next/font/google";
-import "../(app)/globals.css";
+import { Sora } from "next/font/google";
+import "../theme.css";
 
-const jakarta = Plus_Jakarta_Sans({
+const jakarta = Sora({
   subsets: ["latin"],
-  variable: "--font-jakarta",
+  variable: "--font-sora",
 });
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
