@@ -134,7 +134,8 @@ def list_orders(status: str = "", channel: str = "", customer_id: int | None = N
             total = cur.fetchone()["n"]
             cur.execute(
                 f"SELECT o.id, o.customer_id, c.name AS customer_name, o.channel, "
-                f"o.status, o.total, o.created_at FROM orders o "
+                f"o.status, o.raw_status, o.external_order_id, o.currency, o.total, "
+                f"o.created_at FROM orders o "
                 f"JOIN customers c ON c.id = o.customer_id WHERE {wsql} "
                 f"AND o.owner_id = %s ORDER BY o.created_at DESC, o.id DESC "
                 f"LIMIT %s OFFSET %s",

@@ -17,6 +17,8 @@ from helpers import db
 from importer import (parse_number, parse_date, normalize_status, MAX_FILE_BYTES,
                       MAX_ROWS, VALID_STATUSES)
 from metrics import recalc_segments
+from ingest import ingest_orders
+from connectors.base import NormalizedOrder, OrderItem, BuyerInfo, OrderStatus
 
 STATUS_OVERRIDES = {
     # editable per-import status normalization: raw value -> canonical
@@ -149,6 +151,7 @@ def process_rows(owner: int, channel: str, rows, mapping: dict,
             return cur.lastrowid
 
         committed = 0
+        batch_orders = []
         for ext_id, entries in grouped.items():
             first_line, head_row = entries[0]
             # --- validate shared fields ---
@@ -215,64 +218,30 @@ def process_rows(owner: int, channel: str, rows, mapping: dict,
             if dry_run:
                 continue
 
-            # --- commit ---
-            with db() as conn2:
-                with conn2.cursor() as cur2:
-                    if customer is None:
-                        cur2.execute(
-                            "INSERT INTO customers (name, email, phone, channel, owner_id) "
-                            "VALUES (%s,%s,%s,%s,%s)",
-                            (cname or f"Customer {ext_id}", email or None, phone or None,
-                             channel, owner))
-                        cust_id = cur2.lastrowid
-                        customers.append({"id": cust_id, "name": cname,
-                                          "email": email, "phone": phone})
-                    else:
-                        cust_id = customer["id"]
+            # --- commit via universal ingest pipeline (UPSERT) ---
+            norm = NormalizedOrder(
+                external_order_id=ext_id,
+                channel=channel,
+                created_at=created,
+                status=OrderStatus(status),
+                raw_status=status_raw or None,
+                buyer=BuyerInfo(name=cname or None, email=email or None,
+                                phone=phone or None),
+                items=[OrderItem(sku=(it["sku"] or None),
+                                 name=it["name"], quantity=it["qty"],
+                                 unit_price=it["price"])
+                       for it in items],
+            )
+            batch_orders.append(norm)
+            existing_ext.add(ext_id)
 
-                    total = 0
-                    resolved = []
-                    for it in items:
-                        price = it["price"]
-                        if it["product"]:
-                            pid = it["product"]["id"]
-                            if price is None:
-                                price = float(it["product"]["price"])
-                        else:
-                            cat = _ensure_general_category(cur2)
-                            cur2.execute(
-                                "INSERT INTO products (category_id, sku, name, description, "
-                                "price, stock, is_active, owner_id) "
-                                "VALUES (%s,%s,%s,%s,%s,0,1,%s)",
-                                (cat, it["sku"] or None, it["name"],
-                                 f"Imported: {it['name']}",
-                                 price if price is not None else 0, owner))
-                            pid = cur2.lastrowid
-                            products.append({"id": pid, "sku": it["sku"],
-                                             "name": it["name"], "price": price})
-                            if price is None:
-                                price = 0
-                        total += (price or 0) * it["qty"]
-                        resolved.append((pid, it["qty"], price))
-
-                    cur2.execute(
-                        "INSERT INTO orders (customer_id, channel, status, total, "
-                        "created_at, owner_id, external_order_id) "
-                        "VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                        (cust_id, channel, status, total,
-                         created or datetime.now(), owner, ext_id))
-                    oid = cur2.lastrowid
-                    for pid, qty, price in resolved:
-                        cur2.execute(
-                            "INSERT INTO order_items (order_id, product_id, quantity, "
-                            "unit_price) VALUES (%s,%s,%s,%s)", (oid, pid, qty, price))
-                existing_ext.add(ext_id)
-                committed += 1
-
-        if not dry_run and committed:
-            with db() as conn3:
-                with conn3.cursor() as cur3:
-                    recalc_segments(cur3, owner)
+        if batch_orders:
+            summary = ingest_orders(owner, batch_orders, trigger="file_import")
+            committed = summary["created"] + summary["updated"]
+            for err in summary.get("errors", []):
+                result["errors"].append({
+                    "row": None, "reason": f"order {err.get('external_order_id')}: "
+                                           f"{err.get('reason')}"})
 
     result["committed"] = committed if not dry_run else 0
     return result

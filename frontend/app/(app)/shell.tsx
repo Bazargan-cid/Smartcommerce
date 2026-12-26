@@ -20,17 +20,16 @@ const NAV = [
 ];
 
 function useTheme() {
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
   useEffect(() => {
-    const saved = localStorage.getItem("sc_theme") as "light" | "dark" | null;
-    const preferred = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    const t = saved || preferred;
+    const saved = localStorage.getItem("sc_theme") as "dark" | "light" | null;
+    const t = saved || "dark";
     setTheme(t);
     document.documentElement.setAttribute("data-theme", t);
   }, []);
   const toggle = useCallback(() => {
     setTheme((prev) => {
-      const next = prev === "light" ? "dark" : "light";
+      const next = prev === "dark" ? "light" : "dark";
       document.documentElement.setAttribute("data-theme", next);
       localStorage.setItem("sc_theme", next);
       return next;
@@ -71,28 +70,28 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   }, [path]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    const fn = () => setScrolled(window.scrollY > 4);
+    window.addEventListener("scroll", fn, { passive: true });
+    return () => window.removeEventListener("scroll", fn);
   }, []);
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
+    const h = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); setSearchOpen((v) => !v); }
       if (e.key === "Escape") { setSearchOpen(false); setUserMenuOpen(false); setMobileOpen(false); }
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
   }, []);
 
   useEffect(() => { if (searchOpen) setTimeout(() => searchRef.current?.focus(), 50); }, [searchOpen]);
 
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
+    const h = (e: MouseEvent) => {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) setUserMenuOpen(false);
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
   }, []);
 
   const filtered = NAV.filter((l) => l.label.toLowerCase().includes(searchQ.toLowerCase()));
@@ -100,23 +99,23 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   if (!ready) return (
     <div style={{ minHeight: "100vh", background: "var(--bg)", display: "grid", placeItems: "center" }}>
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
         <div style={{
-          width: 52, height: 52, borderRadius: 16,
-          background: "linear-gradient(135deg,#6366f1,#8b5cf6)",
+          width: 48, height: 48, borderRadius: 14,
+          background: "linear-gradient(135deg,#00d4aa,#0ea5e9)",
           display: "grid", placeItems: "center", color: "#fff",
-          boxShadow: "0 8px 24px -8px rgba(99,102,241,.6)",
+          boxShadow: "0 0 32px rgba(0,212,170,.4)",
           animation: "float 2s ease-in-out infinite",
         }}>
-          <Sparkles size={24} />
+          <Sparkles size={22} />
         </div>
-        <div style={{ color: "var(--muted)", fontSize: 13, fontWeight: 600 }}>Loading SmartCommerce…</div>
-        <div style={{ display: "flex", gap: 6 }}>
+        <div style={{ color: "var(--text-2)", fontSize: 13, fontWeight: 600, letterSpacing: ".04em" }}>LOADING</div>
+        <div style={{ display: "flex", gap: 5 }}>
           {[0, 1, 2].map((i) => (
             <div key={i} style={{
-              width: 6, height: 6, borderRadius: "50%",
-              background: "var(--grad-1)", opacity: 0.4,
-              animation: `pulseSoft 1.2s ease-in-out ${i * 0.2}s infinite`,
+              width: 5, height: 5, borderRadius: "50%",
+              background: "var(--brand)",
+              animation: `pulseSoft 1s ease-in-out ${i * 0.15}s infinite`,
             }} />
           ))}
         </div>
@@ -124,73 +123,72 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     </div>
   );
 
+  const isDark = theme === "dark";
+
   return (
     <>
       <a href="#konten" style={{ position: "absolute", left: -9999, top: 0, zIndex: 100, background: "#fff", padding: "10px 16px", borderRadius: 8, fontWeight: 700 }}>
         Skip to content
       </a>
 
-      {/* ── TOP NAVBAR ── */}
+      {/* ── NAVBAR ── */}
       <header style={{
         position: "sticky", top: 0, zIndex: 30,
         background: scrolled
-          ? theme === "dark"
-            ? "rgba(8,12,20,.85)"
-            : "rgba(248,250,252,.85)"
-          : "var(--card)",
-        backdropFilter: scrolled ? "blur(20px) saturate(180%)" : "none",
-        borderBottom: `1px solid ${scrolled ? "rgba(99,102,241,.12)" : "var(--border)"}`,
-        boxShadow: scrolled ? "0 4px 24px -8px rgba(99,102,241,.15)" : "none",
-        transition: "all 0.3s ease",
+          ? isDark ? "rgba(6,11,20,.9)" : "rgba(240,244,248,.9)"
+          : isDark ? "rgba(6,11,20,.6)" : "rgba(240,244,248,.8)",
+        backdropFilter: "blur(20px) saturate(160%)",
+        borderBottom: `1px solid ${scrolled ? "rgba(0,212,170,.12)" : "var(--border)"}`,
+        boxShadow: scrolled ? "0 4px 24px rgba(0,0,0,.3)" : "none",
+        transition: "all 0.25s ease",
       }}>
-        <div style={{ maxWidth: 1280, margin: "0 auto", padding: "0 24px", height: 60, display: "flex", alignItems: "center", gap: 16 }}>
+        <div style={{ maxWidth: 1280, margin: "0 auto", padding: "0 24px", height: 58, display: "flex", alignItems: "center", gap: 12 }}>
 
           {/* Logo */}
-          <Link href="/dashboard" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", flexShrink: 0 }}>
+          <Link href="/dashboard" style={{ display: "flex", alignItems: "center", gap: 9, textDecoration: "none", flexShrink: 0, marginRight: 8 }}>
             <div style={{
-              width: 34, height: 34, borderRadius: 10,
-              background: "linear-gradient(135deg,#6366f1,#8b5cf6)",
+              width: 32, height: 32, borderRadius: 9,
+              background: "linear-gradient(135deg,#00d4aa,#0ea5e9)",
               display: "grid", placeItems: "center", color: "#fff",
-              boxShadow: "0 4px 12px -4px rgba(99,102,241,.6)",
-              transition: "transform 0.3s cubic-bezier(0.34,1.56,0.64,1), box-shadow 0.3s",
+              boxShadow: "0 0 16px rgba(0,212,170,.35)",
+              transition: "box-shadow 0.3s, transform 0.3s",
             }}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = "rotate(-8deg) scale(1.1)"; e.currentTarget.style.boxShadow = "0 8px 20px -4px rgba(99,102,241,.7)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 4px 12px -4px rgba(99,102,241,.6)"; }}
+              onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 0 28px rgba(0,212,170,.6)"; e.currentTarget.style.transform = "scale(1.08)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 0 16px rgba(0,212,170,.35)"; e.currentTarget.style.transform = ""; }}
             >
-              <Sparkles size={17} />
+              <Sparkles size={16} />
             </div>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: 14, color: "var(--text)", letterSpacing: "-0.02em", lineHeight: 1.1 }}>SmartCommerce</div>
-              <div style={{ fontSize: 10, color: "var(--faint)", fontWeight: 600, letterSpacing: ".04em" }}>AI POWERED</div>
-            </div>
+            <span style={{ fontWeight: 800, fontSize: 14, color: "var(--text)", letterSpacing: "-0.01em" }}>
+              Smart<span style={{ color: "var(--brand)" }}>Commerce</span>
+            </span>
           </Link>
 
           {/* Desktop nav */}
-          <nav style={{ display: "flex", alignItems: "center", gap: 2, flex: 1 }} className="desktop-nav">
+          <nav style={{ display: "flex", alignItems: "center", gap: 1, flex: 1 }} className="desktop-nav">
             {NAV.map((n) => {
               const active = path.startsWith(n.href);
               return (
                 <Link key={n.href} href={n.href} style={{
                   display: "flex", alignItems: "center", gap: 6,
-                  padding: "7px 13px", borderRadius: 10,
-                  textDecoration: "none", fontWeight: 600, fontSize: 13.5,
-                  color: active ? "#6366f1" : "var(--muted)",
-                  background: active ? "rgba(99,102,241,.1)" : "transparent",
-                  transition: "all 0.2s", position: "relative",
-                  boxShadow: active ? "inset 0 0 0 1px rgba(99,102,241,.2)" : "none",
+                  padding: "6px 12px", borderRadius: 8,
+                  textDecoration: "none", fontWeight: 600, fontSize: 13,
+                  color: active ? "var(--brand)" : "var(--text-2)",
+                  background: active ? "rgba(0,212,170,.1)" : "transparent",
+                  border: `1px solid ${active ? "rgba(0,212,170,.2)" : "transparent"}`,
+                  transition: "all 0.15s", position: "relative",
                 }}
-                  onMouseEnter={(e) => { if (!active) { e.currentTarget.style.background = "rgba(99,102,241,.07)"; e.currentTarget.style.color = "var(--text)"; } }}
-                  onMouseLeave={(e) => { if (!active) { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--muted)"; } }}
+                  onMouseEnter={(e) => { if (!active) { e.currentTarget.style.color = "var(--text)"; e.currentTarget.style.background = "rgba(255,255,255,.05)"; } }}
+                  onMouseLeave={(e) => { if (!active) { e.currentTarget.style.color = "var(--text-2)"; e.currentTarget.style.background = "transparent"; } }}
                 >
-                  <n.icon size={15} />
+                  <n.icon size={14} />
                   {n.label}
                   {n.badge && gapCount ? (
                     <span style={{
-                      background: "linear-gradient(135deg,#c03d26,#e05a3a)",
-                      color: "#fff", minWidth: 18, height: 18, borderRadius: 999,
-                      display: "grid", placeItems: "center", fontSize: 10.5, fontWeight: 800, padding: "0 5px",
+                      background: "var(--danger)", color: "#fff",
+                      minWidth: 17, height: 17, borderRadius: 999,
+                      display: "grid", placeItems: "center",
+                      fontSize: 10, fontWeight: 800, padding: "0 4px",
                       animation: "badgePop 0.4s cubic-bezier(0.34,1.56,0.64,1)",
-                      boxShadow: "0 2px 8px -2px rgba(192,61,38,.5)",
                     }}>
                       {gapCount}
                     </span>
@@ -200,98 +198,92 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          {/* Right side */}
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto", flexShrink: 0 }}>
+          {/* Right */}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto", flexShrink: 0 }}>
 
-            {/* Search trigger */}
+            {/* Search */}
             <button onClick={() => setSearchOpen(true)} style={{
-              display: "flex", alignItems: "center", gap: 8,
-              padding: "7px 13px", borderRadius: 10,
-              border: "1.5px solid var(--border)", background: "var(--bg)",
-              color: "var(--faint)", cursor: "pointer", fontSize: 13,
-              transition: "all 0.2s",
+              display: "flex", alignItems: "center", gap: 7,
+              padding: "6px 12px", borderRadius: 8,
+              border: "1px solid var(--border)", background: "var(--bg-3)",
+              color: "var(--text-2)", cursor: "pointer", fontSize: 12.5, fontWeight: 600,
+              transition: "all 0.15s",
             }}
-              onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#6366f1"; e.currentTarget.style.color = "#6366f1"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(99,102,241,.1)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.color = "var(--faint)"; e.currentTarget.style.boxShadow = "none"; }}
+              onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(0,212,170,.3)"; e.currentTarget.style.color = "var(--brand)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.color = "var(--text-2)"; }}
             >
-              <Search size={14} />
-              <span className="search-hint" style={{ fontWeight: 600 }}>Search…</span>
-              <kbd style={{ marginLeft: 2 }}><Command size={9} />K</kbd>
+              <Search size={13} />
+              <span className="search-hint">Search</span>
+              <kbd><Command size={8} />K</kbd>
             </button>
 
-            {/* Dark mode toggle */}
-            <button onClick={toggle} aria-label="Toggle dark mode" style={{
-              width: 38, height: 38, borderRadius: 10, border: "1.5px solid var(--border)",
-              background: "var(--bg)", display: "grid", placeItems: "center",
-              cursor: "pointer", color: "var(--muted)", transition: "all 0.2s",
+            {/* Theme toggle */}
+            <button onClick={toggle} aria-label="Toggle theme" style={{
+              width: 34, height: 34, borderRadius: 8,
+              border: "1px solid var(--border)", background: "var(--bg-3)",
+              display: "grid", placeItems: "center",
+              cursor: "pointer", color: "var(--text-2)", transition: "all 0.15s",
             }}
-              onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#6366f1"; e.currentTarget.style.color = "#6366f1"; e.currentTarget.style.background = "rgba(99,102,241,.07)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.color = "var(--muted)"; e.currentTarget.style.background = "var(--bg)"; }}
+              onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(0,212,170,.3)"; e.currentTarget.style.color = "var(--brand)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.color = "var(--text-2)"; }}
             >
-              <div style={{ transition: "transform 0.4s cubic-bezier(0.34,1.56,0.64,1)", transform: theme === "dark" ? "rotate(0deg)" : "rotate(180deg)" }}>
-                {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-              </div>
+              {isDark ? <Sun size={14} /> : <Moon size={14} />}
             </button>
 
             {/* User menu */}
             {user && (
               <div ref={userMenuRef} style={{ position: "relative" }}>
                 <button onClick={() => setUserMenuOpen((v) => !v)} style={{
-                  display: "flex", alignItems: "center", gap: 8,
-                  padding: "5px 10px 5px 5px", borderRadius: 11,
-                  border: `1.5px solid ${userMenuOpen ? "#6366f1" : "var(--border)"}`,
-                  background: userMenuOpen ? "rgba(99,102,241,.07)" : "var(--bg)",
-                  cursor: "pointer", transition: "all 0.2s",
-                }}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#6366f1"; e.currentTarget.style.background = "rgba(99,102,241,.07)"; }}
-                  onMouseLeave={(e) => { if (!userMenuOpen) { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.background = "var(--bg)"; } }}
-                >
+                  display: "flex", alignItems: "center", gap: 7,
+                  padding: "4px 8px 4px 4px", borderRadius: 9,
+                  border: `1px solid ${userMenuOpen ? "rgba(0,212,170,.3)" : "var(--border)"}`,
+                  background: userMenuOpen ? "rgba(0,212,170,.08)" : "var(--bg-3)",
+                  cursor: "pointer", transition: "all 0.15s",
+                }}>
                   <div style={{
-                    width: 28, height: 28, borderRadius: 8,
-                    background: "linear-gradient(135deg,#6366f1,#8b5cf6)",
+                    width: 26, height: 26, borderRadius: 7,
+                    background: "linear-gradient(135deg,#00d4aa,#0ea5e9)",
                     color: "#fff", display: "grid", placeItems: "center",
-                    fontWeight: 800, fontSize: 12,
-                    boxShadow: "0 2px 8px -2px rgba(99,102,241,.5)",
+                    fontWeight: 800, fontSize: 11,
                   }}>
                     {(user.name || "U")[0].toUpperCase()}
                   </div>
                   <div style={{ textAlign: "left" }}>
-                    <div style={{ fontWeight: 700, fontSize: 12.5, color: "var(--text)", lineHeight: 1.2 }}>{user.name}</div>
-                    {user.store_name && <div style={{ fontSize: 11, color: "var(--faint)" }}>{user.store_name}</div>}
+                    <div style={{ fontWeight: 700, fontSize: 12, color: "var(--text)", lineHeight: 1.2 }}>{user.name}</div>
+                    {user.store_name && <div style={{ fontSize: 10.5, color: "var(--text-2)" }}>{user.store_name}</div>}
                   </div>
-                  <ChevronDown size={13} style={{ color: "var(--faint)", transition: "transform 0.25s", transform: userMenuOpen ? "rotate(180deg)" : "" }} />
+                  <ChevronDown size={12} style={{ color: "var(--text-2)", transition: "transform 0.2s", transform: userMenuOpen ? "rotate(180deg)" : "" }} />
                 </button>
 
                 {userMenuOpen && (
                   <div className="scale-in" style={{
-                    position: "absolute", top: "calc(100% + 8px)", right: 0,
-                    background: "var(--card)", border: "1px solid var(--border)",
-                    borderRadius: 14, boxShadow: "0 16px 40px rgba(0,0,0,.15)",
-                    minWidth: 200, overflow: "hidden", zIndex: 50,
+                    position: "absolute", top: "calc(100% + 6px)", right: 0,
+                    background: "var(--bg-2)", border: "1px solid var(--border)",
+                    borderRadius: 12, boxShadow: "0 16px 48px rgba(0,0,0,.4)",
+                    minWidth: 190, overflow: "hidden", zIndex: 50,
                   }}>
-                    <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)", background: "rgba(99,102,241,.04)" }}>
-                      <div style={{ fontWeight: 800, fontSize: 13.5 }}>{user.name}</div>
-                      {user.store_name && <div style={{ fontSize: 12, color: "var(--faint)", marginTop: 2 }}>{user.store_name}</div>}
+                    <div style={{ padding: "12px 14px", borderBottom: "1px solid var(--border)" }}>
+                      <div style={{ fontWeight: 800, fontSize: 13 }}>{user.name}</div>
+                      {user.store_name && <div style={{ fontSize: 11.5, color: "var(--text-2)", marginTop: 2 }}>{user.store_name}</div>}
                     </div>
                     <button onClick={logout} style={{
-                      width: "100%", display: "flex", alignItems: "center", gap: 9,
-                      padding: "12px 16px", background: "none", border: "none",
-                      cursor: "pointer", color: "var(--danger)", fontWeight: 700, fontSize: 13.5,
+                      width: "100%", display: "flex", alignItems: "center", gap: 8,
+                      padding: "11px 14px", background: "none", border: "none",
+                      cursor: "pointer", color: "var(--danger)", fontWeight: 700, fontSize: 13,
                       fontFamily: "inherit", transition: "background 0.15s",
                     }}
                       onMouseEnter={(e) => e.currentTarget.style.background = "var(--danger-soft)"}
                       onMouseLeave={(e) => e.currentTarget.style.background = "none"}
                     >
-                      <LogOut size={15} /> Sign out
+                      <LogOut size={14} /> Sign out
                     </button>
                   </div>
                 )}
               </div>
             )}
 
-            {/* Mobile hamburger */}
-            <button className="btn ghost menu-btn" onClick={() => setMobileOpen(true)} aria-label="Open menu">
-              <Menu size={18} />
+            <button className="btn ghost menu-btn small" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+              <Menu size={17} />
             </button>
           </div>
         </div>
@@ -301,45 +293,41 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <div className={`backdrop ${mobileOpen ? "show" : ""}`} onClick={() => setMobileOpen(false)} />
       {mobileOpen && (
         <div style={{
-          position: "fixed", top: 0, left: 0, width: 270, height: "100vh",
-          background: theme === "dark"
-            ? "linear-gradient(180deg,#0a0e1a,#0f172a)"
-            : "linear-gradient(180deg,#1e1b4b,#312e81)",
-          zIndex: 40, padding: "20px 14px", display: "flex", flexDirection: "column",
-          animation: "slideRight 0.28s cubic-bezier(0.2,0.8,0.2,1)",
-          boxShadow: "24px 0 64px rgba(0,0,0,.4)",
+          position: "fixed", top: 0, left: 0, width: 260, height: "100vh",
+          background: "var(--bg-2)", zIndex: 40,
+          padding: "18px 12px", display: "flex", flexDirection: "column",
+          animation: "slideRight 0.25s ease",
+          boxShadow: "16px 0 48px rgba(0,0,0,.5)",
+          borderRight: "1px solid var(--border)",
         }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24, padding: "0 6px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{ width: 34, height: 34, borderRadius: 10, background: "linear-gradient(135deg,#6366f1,#8b5cf6)", display: "grid", placeItems: "center", color: "#fff", boxShadow: "0 4px 12px -4px rgba(99,102,241,.6)" }}>
-                <Sparkles size={17} />
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, padding: "0 4px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ width: 30, height: 30, borderRadius: 8, background: "linear-gradient(135deg,#00d4aa,#0ea5e9)", display: "grid", placeItems: "center", color: "#fff", boxShadow: "0 0 14px rgba(0,212,170,.4)" }}>
+                <Sparkles size={15} />
               </div>
-              <div>
-                <div style={{ fontWeight: 800, fontSize: 14, color: "#fff" }}>SmartCommerce</div>
-                <div style={{ fontSize: 10, color: "#a5b4fc", fontWeight: 600, letterSpacing: ".04em" }}>AI POWERED</div>
-              </div>
+              <span style={{ fontWeight: 800, fontSize: 13.5, color: "var(--text)" }}>Smart<span style={{ color: "var(--brand)" }}>Commerce</span></span>
             </div>
-            <button onClick={() => setMobileOpen(false)} style={{ background: "rgba(255,255,255,.1)", border: "none", color: "#a5b4fc", cursor: "pointer", display: "grid", placeItems: "center", width: 32, height: 32, borderRadius: 8 }}>
-              <X size={16} />
+            <button onClick={() => setMobileOpen(false)} style={{ background: "var(--bg-3)", border: "1px solid var(--border)", color: "var(--text-2)", cursor: "pointer", display: "grid", placeItems: "center", width: 30, height: 30, borderRadius: 7 }}>
+              <X size={14} />
             </button>
           </div>
-          <nav style={{ display: "grid", gap: 4 }}>
+          <nav style={{ display: "grid", gap: 3 }}>
             {NAV.map((n) => {
               const active = path.startsWith(n.href);
               return (
                 <Link key={n.href} href={n.href} onClick={() => setMobileOpen(false)} style={{
-                  display: "flex", alignItems: "center", gap: 12,
-                  padding: "11px 14px", borderRadius: 12,
-                  color: active ? "#fff" : "#c7d2fe", textDecoration: "none",
-                  fontWeight: 600, fontSize: 14,
-                  background: active ? "linear-gradient(90deg,rgba(99,102,241,.8),rgba(139,92,246,.8))" : "transparent",
-                  transition: "all 0.2s",
-                  boxShadow: active ? "0 4px 14px -4px rgba(99,102,241,.4)" : "none",
+                  display: "flex", alignItems: "center", gap: 10,
+                  padding: "10px 12px", borderRadius: 9,
+                  color: active ? "var(--brand)" : "var(--text-2)", textDecoration: "none",
+                  fontWeight: 600, fontSize: 13.5,
+                  background: active ? "rgba(0,212,170,.1)" : "transparent",
+                  border: `1px solid ${active ? "rgba(0,212,170,.2)" : "transparent"}`,
+                  transition: "all 0.15s",
                 }}>
-                  <n.icon size={17} />
+                  <n.icon size={16} />
                   {n.label}
                   {n.badge && gapCount ? (
-                    <span style={{ marginLeft: "auto", background: "#c03d26", color: "#fff", minWidth: 20, height: 20, borderRadius: 999, display: "grid", placeItems: "center", fontSize: 11, fontWeight: 800, padding: "0 6px" }}>
+                    <span style={{ marginLeft: "auto", background: "var(--danger)", color: "#fff", minWidth: 18, height: 18, borderRadius: 999, display: "grid", placeItems: "center", fontSize: 10, fontWeight: 800, padding: "0 5px" }}>
                       {gapCount}
                     </span>
                   ) : null}
@@ -347,71 +335,71 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
-          <div style={{ marginTop: "auto", borderTop: "1px solid rgba(255,255,255,.08)", paddingTop: 14, display: "grid", gap: 4 }}>
-            <button onClick={toggle} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", background: "rgba(255,255,255,.06)", border: "none", color: "#a5b4fc", cursor: "pointer", padding: "10px 14px", borderRadius: 10, fontFamily: "inherit", fontSize: 13.5, fontWeight: 600 }}>
-              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-              {theme === "dark" ? "Light mode" : "Dark mode"}
+          <div style={{ marginTop: "auto", borderTop: "1px solid var(--border)", paddingTop: 12, display: "grid", gap: 4 }}>
+            <button onClick={toggle} style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", background: "var(--bg-3)", border: "1px solid var(--border)", color: "var(--text-2)", cursor: "pointer", padding: "9px 12px", borderRadius: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600 }}>
+              {isDark ? <Sun size={15} /> : <Moon size={15} />}
+              {isDark ? "Light mode" : "Dark mode"}
             </button>
             {user && (
-              <button onClick={logout} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", background: "rgba(220,38,38,.1)", border: "none", color: "#fca5a5", cursor: "pointer", padding: "10px 14px", borderRadius: 10, fontFamily: "inherit", fontSize: 13.5, fontWeight: 600 }}>
-                <LogOut size={16} /> Sign out
+              <button onClick={logout} style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", background: "var(--danger-soft)", border: "1px solid rgba(244,63,94,.2)", color: "var(--danger)", cursor: "pointer", padding: "9px 12px", borderRadius: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600 }}>
+                <LogOut size={15} /> Sign out
               </button>
             )}
           </div>
         </div>
       )}
 
-      {/* Main content */}
+      {/* Main */}
       <main id="konten" style={{ maxWidth: 1280, margin: "0 auto", padding: "28px 24px" }}>
         <div key={path} className="fade-in">{children}</div>
       </main>
 
-      {/* Global search modal */}
+      {/* Search modal */}
       {searchOpen && (
         <>
           <div className="backdrop show" onClick={() => setSearchOpen(false)} />
           <div className="scale-in" style={{
-            position: "fixed", top: "16%", left: "50%", transform: "translateX(-50%)",
-            width: 520, maxWidth: "92vw",
-            background: "var(--card)", borderRadius: 20, zIndex: 60,
-            boxShadow: "0 32px 80px rgba(0,0,0,.25), 0 0 0 1px rgba(99,102,241,.15)",
-            border: "1px solid var(--border)", overflow: "hidden",
+            position: "fixed", top: "15%", left: "50%", transform: "translateX(-50%)",
+            width: 500, maxWidth: "92vw",
+            background: "var(--bg-2)", borderRadius: 14, zIndex: 60,
+            boxShadow: "0 24px 64px rgba(0,0,0,.5), 0 0 0 1px rgba(0,212,170,.15)",
+            border: "1px solid rgba(0,212,170,.15)", overflow: "hidden",
           }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "16px 20px", borderBottom: "1px solid var(--border)" }}>
-              <Search size={17} style={{ color: "var(--grad-1)", flexShrink: 0 }} />
+            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 18px", borderBottom: "1px solid var(--border)" }}>
+              <Search size={16} style={{ color: "var(--brand)", flexShrink: 0 }} />
               <input ref={searchRef} value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
                 placeholder="Search pages…"
-                style={{ border: "none", background: "transparent", flex: 1, fontSize: 16, outline: "none", color: "var(--text)", fontWeight: 500 }} />
-              <button onClick={() => { setSearchOpen(false); setSearchQ(""); }} style={{ background: "var(--border)", border: "none", cursor: "pointer", color: "var(--muted)", display: "grid", placeItems: "center", width: 28, height: 28, borderRadius: 7 }}>
-                <X size={14} />
+                style={{ border: "none", background: "transparent", flex: 1, fontSize: 15, outline: "none", color: "var(--text)", fontWeight: 500 }} />
+              <button onClick={() => { setSearchOpen(false); setSearchQ(""); }} style={{ background: "var(--bg-3)", border: "1px solid var(--border)", cursor: "pointer", color: "var(--text-2)", display: "grid", placeItems: "center", width: 26, height: 26, borderRadius: 6 }}>
+                <X size={13} />
               </button>
             </div>
-            <div style={{ padding: "8px 10px 12px" }}>
+            <div style={{ padding: "6px 8px 10px" }}>
               {filtered.map((n) => {
                 const active = path.startsWith(n.href);
                 return (
                   <Link key={n.href} href={n.href} onClick={() => { setSearchOpen(false); setSearchQ(""); }}
                     style={{
-                      display: "flex", alignItems: "center", gap: 12, padding: "11px 14px",
-                      borderRadius: 12, textDecoration: "none",
-                      color: active ? "#6366f1" : "var(--text)",
-                      fontWeight: 600, fontSize: 14, transition: "background 0.15s",
-                      background: active ? "rgba(99,102,241,.08)" : "transparent",
+                      display: "flex", alignItems: "center", gap: 10, padding: "10px 12px",
+                      borderRadius: 9, textDecoration: "none",
+                      color: active ? "var(--brand)" : "var(--text)",
+                      fontWeight: 600, fontSize: 13.5, transition: "background 0.12s",
+                      background: active ? "rgba(0,212,170,.08)" : "transparent",
                     }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(99,102,241,.08)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = active ? "rgba(99,102,241,.08)" : "transparent")}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(0,212,170,.07)")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = active ? "rgba(0,212,170,.08)" : "transparent")}
                   >
-                    <n.icon size={16} style={{ color: active ? "#6366f1" : "var(--faint)" }} />
+                    <n.icon size={15} style={{ color: active ? "var(--brand)" : "var(--text-2)" }} />
                     {n.label}
-                    {active && <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--faint)", fontWeight: 600 }}>Current page</span>}
+                    {active && <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--text-2)", fontWeight: 600 }}>Current</span>}
                   </Link>
                 );
               })}
-              {filtered.length === 0 && <div style={{ padding: "24px", textAlign: "center", color: "var(--faint)", fontSize: 13 }}>No pages found</div>}
+              {filtered.length === 0 && <div style={{ padding: "20px", textAlign: "center", color: "var(--text-2)", fontSize: 13 }}>No results</div>}
             </div>
-            <div style={{ padding: "10px 20px", borderTop: "1px solid var(--border)", display: "flex", gap: 16, background: "rgba(99,102,241,.03)" }}>
-              <span style={{ fontSize: 11.5, color: "var(--faint)", display: "flex", alignItems: "center", gap: 5 }}><kbd>↵</kbd> to navigate</span>
-              <span style={{ fontSize: 11.5, color: "var(--faint)", display: "flex", alignItems: "center", gap: 5 }}><kbd>Esc</kbd> to close</span>
+            <div style={{ padding: "8px 18px", borderTop: "1px solid var(--border)", display: "flex", gap: 14 }}>
+              <span style={{ fontSize: 11, color: "var(--text-3)", display: "flex", alignItems: "center", gap: 4 }}><kbd>↵</kbd> navigate</span>
+              <span style={{ fontSize: 11, color: "var(--text-3)", display: "flex", alignItems: "center", gap: 4 }}><kbd>Esc</kbd> close</span>
             </div>
           </div>
         </>

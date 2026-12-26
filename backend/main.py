@@ -102,6 +102,12 @@ def startup():
             print("[imports] tables ready")
         except Exception as e:
             print(f"[imports] init failed: {e}")
+        try:
+            from connector_migrations import run_connector_migrations
+            run_connector_migrations()
+            print("[connectors] tables ready")
+        except Exception as e:
+            print(f"[connectors] init failed: {e}")
     threading.Thread(target=_start, daemon=True).start()
 
 
