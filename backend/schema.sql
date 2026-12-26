@@ -13,7 +13,8 @@ USE railway;
 CREATE TABLE customers (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL,
-  email VARCHAR(150) NOT NULL UNIQUE,
+  email VARCHAR(150) NULL,
+  external_id VARCHAR(100) NULL,
   phone VARCHAR(30),
   address VARCHAR(255),
   channel VARCHAR(20) DEFAULT 'manual',          -- shopee, tokopedia, lazada, manual
@@ -54,7 +55,7 @@ CREATE TABLE product_categories (
 CREATE TABLE products (
   id INT AUTO_INCREMENT PRIMARY KEY,
   category_id INT,
-  sku VARCHAR(50) NOT NULL,
+  sku VARCHAR(50) NULL,
   name VARCHAR(150) NOT NULL,
   description TEXT,
   price DECIMAL(12,2) NOT NULL,
@@ -75,6 +76,8 @@ CREATE TABLE orders (
   channel VARCHAR(20) NOT NULL DEFAULT 'manual', -- shopee, tokopedia, lazada, manual
   status ENUM('pending','paid','shipped','completed','cancelled') NOT NULL DEFAULT 'pending',
   external_order_id VARCHAR(100) NULL,
+  raw_status VARCHAR(50) NULL,
+  currency CHAR(3) NULL,
   total DECIMAL(12,2) NOT NULL DEFAULT 0,        -- dihitung backend dari harga di products
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -134,6 +137,69 @@ INSERT INTO customer_segments (name, description) VALUES
   ('baru',         'Belum pernah order');
 
 -- ============================================================
+-- Connector framework (per-owner)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS shop_connections (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  owner_id INT NOT NULL,
+  platform VARCHAR(30) NOT NULL,
+  auth_type VARCHAR(10) NOT NULL DEFAULT 'oauth2',
+  external_shop_id VARCHAR(100) NOT NULL DEFAULT '',
+  display_name VARCHAR(100),
+  credentials_enc TEXT,
+  status ENUM('connected','needs_reauth','error','paused') NOT NULL DEFAULT 'connected',
+  last_sync_at DATETIME NULL,
+  last_success_at DATETIME NULL,
+  last_synced_to DATETIME NULL,
+  last_error TEXT,
+  locked_until DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_shop_conn_owner_platform_shop (owner_id, platform, external_shop_id)
+);
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  connection_id INT NOT NULL,
+  owner_id INT NOT NULL,
+  sync_trigger VARCHAR(10) NOT NULL DEFAULT 'manual',
+  started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  finished_at DATETIME NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'running',
+  orders_new INT DEFAULT 0,
+  orders_updated INT DEFAULT 0,
+  orders_skipped INT DEFAULT 0,
+  warnings JSON,
+  error_text TEXT
+);
+
+CREATE TABLE IF NOT EXISTS oauth_states (
+  nonce VARCHAR(64) PRIMARY KEY,
+  owner_id INT NOT NULL,
+  platform VARCHAR(30) NOT NULL,
+  expires_at DATETIME NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  owner_id INT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  prefix VARCHAR(12) NOT NULL,
+  key_hash VARCHAR(64) NOT NULL,
+  last_used_at DATETIME NULL,
+  revoked_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_api_keys_hash (key_hash),
+  INDEX idx_api_keys_owner (owner_id)
+);
+
+CREATE TABLE IF NOT EXISTS store_settings (
+  owner_id INT PRIMARY KEY,
+  currency CHAR(3) NOT NULL DEFAULT 'IDR',
+  timezone VARCHAR(50) NOT NULL DEFAULT 'Asia/Jakarta'
+);
+
+-- ============================================================
 -- Impor laporan marketplace (per-owner)
 -- ============================================================
 
@@ -153,7 +219,8 @@ CREATE TABLE IF NOT EXISTS import_mappings (
 CREATE TABLE IF NOT EXISTS users (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL,
-  email VARCHAR(150) NOT NULL UNIQUE,
+  email VARCHAR(150) NULL,
+  external_id VARCHAR(100) NULL,
   password_hash VARCHAR(255) NOT NULL,
   role ENUM('owner','staff') NOT NULL DEFAULT 'owner',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

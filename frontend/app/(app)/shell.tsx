@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
   LayoutDashboard, Users, Package, ShoppingCart, PieChart,
-  Sparkles, Menu, LogOut, Sun, Moon, Search, X, Command, ChevronDown,
+  Sparkles, Menu, LogOut, Store, Sun, Moon, Search, X, Command, ChevronDown,
 } from "lucide-react";
 import { Toaster } from "sonner";
 import { getToken, clearToken } from "@/lib/auth";
@@ -15,6 +15,7 @@ const NAV = [
   { href: "/customers", label: "Customers", icon: Users },
   { href: "/products", label: "Products", icon: Package },
   { href: "/orders", label: "Orders", icon: ShoppingCart },
+  { href: "/channels", label: "Channels", icon: Store },
   { href: "/segmentation", label: "Segments", icon: PieChart },
   { href: "/insights", label: "AI Analysis", icon: Sparkles, badge: true },
 ];

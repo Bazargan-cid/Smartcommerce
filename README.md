@@ -55,6 +55,25 @@ kosong) atau **Coba demo** (`owner@smartcommerce.test` / `demo123`, data contoh 
 Setiap akun = toko sendiri (data terpisah per user). Toko baru bisa memuat data contoh
 dari dashboard ("Muat data contoh") untuk melihat semua fitur bekerja.
 
+## Channels — data sources & Developer API
+
+Halaman **Channels** (menu sidebar) adalah pusat koneksi data:
+- **Katalog konektor** dengan maturity jujur: WooCommerce/Shopify/Shopee/Lazada/TikTok Shop = "Coming soon" (Fase 2-3, butuh persetujuan platform); Developer API & File import = Live sekarang.
+- **Developer API** — push order dari sistem MANA PUN (Zapier/Make/n8n/script):
+
+```bash
+# 1. buat key di halaman Channels (ditampilkan sekali saja)
+# 2. push order:
+curl -X POST <backend>/api/v1/ingest/orders   -H "X-Api-Key: scai_..." -H "Content-Type: application/json"   -d '{"orders":[{"external_order_id":"ORD-1","channel":"manual","status":"paid",
+       "items":[{"name":"Serum","quantity":1,"unit_price":89000}]}]}'
+```
+
+Re-post order yang sama dengan status berbeda → order diperbarui (idempoten).
+Batch maks 500, rate limit 60 req/menit per key.
+- **Store settings** — currency (ISO 4217) & timezone per toko.
+- Impor file kini mendukung **XLSX** selain CSV (preset pemetaan marketplace
+  ditandai UNVERIFIED sampai file contoh asli diverifikasi).
+
 ## Impor laporan marketplace asli
 
 Halaman **Orders → Import CSV** menjalankan wizard 3 langkah: unggah → perbaiki

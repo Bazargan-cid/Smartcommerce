@@ -66,6 +66,26 @@ max 5 MB / 20,000 rows.
 
 Legacy `POST /api/orders/import` (sample_orders.csv format) tetap berfungsi.
 
+## Channels & Developer API (Fase 1)
+
+| Endpoint | Method | Auth | Fungsi |
+|---|---|---|---|
+| `/api/keys` | POST | JWT | create API key (raw shown once, stored as SHA-256) |
+| `/api/keys` | GET | JWT | list keys (prefix only, never raw) |
+| `/api/keys/{id}` | DELETE | JWT | revoke key |
+| `/api/v1/ingest/orders` | POST | X-Api-Key | universal order push (batch ≤500, idempotent via external_order_id, status changes update existing orders, rate 60/min/key) |
+| `/api/settings` | GET/PUT | JWT | store currency (ISO 4217) + timezone |
+| `/api/channels` | GET | JWT | connector catalog + maturity + this owner's connections |
+| `/api/sync-runs` | GET | JWT | sync history (last 50) |
+
+Ingest body = `{"orders": [NormalizedOrder...]}` — NormalizedOrder:
+external_order_id, channel, status (pending|paid|shipped|completed|cancelled),
+raw_status?, currency?, items[{sku?,name,quantity,unit_price?,discount?}],
+shipping_fee?, discount_total?, total_paid?, buyer{external_id?,name?,email?,phone?}.
+
+Sync engine: backfill 90 hari (clamped max_window_days), inkremental dengan
+overlap 1 hari, lock anti-sync-ganda, retry backoff, auth-error -> needs_reauth.
+
 ## Member 1 — Customers
 
 ### `GET /customers?q=<search>&page=1&limit=20`

@@ -282,9 +282,42 @@ def detect_channel(headers: list[str]) -> str:
     return best if scores[best] > 0 else "generic"
 
 
+def _read_xlsx(raw_bytes: bytes):
+    """Convert first sheet of an XLSX file to (headers, rows) as strings.
+    Uses openpyxl read_only mode (streaming, low memory)."""
+    from io import BytesIO
+    import openpyxl
+    wb = openpyxl.load_workbook(BytesIO(raw_bytes), read_only=True, data_only=True)
+    ws = wb.active
+    all_rows = []
+    for row in ws.iter_rows(values_only=True):
+        all_rows.append(["" if v is None else str(v).strip() for v in row])
+    wb.close()
+    if not all_rows:
+        return [], []
+    # apply the same header sniffing as CSV: find best header row
+    best_idx, best_key = 0, (-1, -1)
+    for i, cells in enumerate(all_rows[:20]):
+        if not any(c for c in cells):
+            continue
+        text_cells = sum(1 for c in cells if c and not re.fullmatch(r"[-+0-9.,\s]+", c))
+        score = text_cells / max(len(cells), 1)
+        key = (1 if score >= 0.5 else 0, len(cells) if score >= 0.5 else 0)
+        if key > best_key:
+            best_idx, best_key = i, key
+    headers = all_rows[best_idx]
+    data_rows = [r for r in all_rows[best_idx + 1:] if any(c for c in r)]
+    return headers, data_rows
+
+
 def read_report(raw_bytes: bytes):
-    """Decode + split a CSV report. Returns (headers, rows, channel_guess, encoding, delimiter).
-    rows are list[list[str]] without the header row."""
+    """Decode + split a CSV or XLSX report. Returns (headers, rows, channel_guess,
+    encoding, delimiter). rows are list[list[str]] without the header row."""
+    # XLSX magic: PK (zip container)
+    if raw_bytes[:4] == b"PK":
+        headers, rows = _read_xlsx(raw_bytes)
+        channel_guess = detect_channel(headers)
+        return headers, rows, channel_guess, "xlsx", ","
     encoding = detect_encoding(raw_bytes)
     text = raw_bytes.decode(encoding, errors="replace")
     # normalize CRLF

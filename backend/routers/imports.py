@@ -69,10 +69,7 @@ def _parse_body(body: str) -> dict:
 async def preview(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
     """Step 1: detect encoding/delimiter/header, guess channel + mapping, show 5 rows."""
     raw = _read_upload(file)
-    if file.filename and file.filename.lower().endswith(".xlsx"):
-        raise HTTPException(400, detail=fail(
-            "UNSUPPORTED_FORMAT",
-            "XLSX is not supported yet — please export the report as CSV"))
+    # .xlsx didukung via openpyxl (read_only) — read_report menangani keduanya
     headers, rows, channel_guess, encoding, delimiter = read_report(raw)
     if not headers:
         raise HTTPException(400, detail=fail("VALIDATION_ERROR", "No header row detected"))
